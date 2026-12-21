@@ -37,13 +37,14 @@ services:
     security_opt: ["no-new-privileges:true"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status != 200)"]
-      interval: 30s
+      interval: 10s
       timeout: 5s
       retries: 3
       start_period: 20s
 
   patina-worker:
-    image: patina:local
+    build: .
+    image: patina:local # same image as patina; built locally, never pulled
     command: ["patina", "worker"]
     restart: unless-stopped
     depends_on:

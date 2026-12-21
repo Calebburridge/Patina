@@ -8,9 +8,26 @@ cd "$(dirname "$0")/.."
 project=patina-smoke
 work=$(mktemp -d)
 cleanup() {
-  docker compose -p "$project" logs --no-color patina nginx > "$work/compose.log" 2>&1 || true
+  status=$?
+  if [[ $status -ne 0 ]]; then
+    echo "---- smoke test failed (exit $status): container state and logs ----"
+    docker compose -p "$project" ps -a || true
+    docker compose -p "$project" logs --no-color --tail 80 || true
+    if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
+      # Annotations are readable without signing in to GitHub.
+      for svc in patina patina-worker nginx oxidized; do
+        out=$(docker compose -p "$project" logs --no-color --tail 25 "$svc" 2>&1 || true)
+        out=${out//'%'/'%25'}; out=${out//$'\r'/'%0D'}; out=${out//$'\n'/'%0A'}
+        echo "::error title=smoke: $svc logs::${out:-<no output>}"
+      done
+      state=$(docker compose -p "$project" ps -a --format '{{.Service}} {{.State}} {{.Status}}' 2>&1 || true)
+      state=${state//$'\n'/'%0A'}
+      echo "::error title=smoke: container state::${state:-<none>}"
+    fi
+  fi
   docker compose -p "$project" down -v --remove-orphans > /dev/null 2>&1 || true
   rm -rf "$work"
+  exit $status
 }
 trap cleanup EXIT
 
@@ -45,7 +62,8 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=localhost" \
   -keyout "$PATINA_TLS_DIR/privkey.pem" -out "$PATINA_TLS_DIR/fullchain.pem" 2> /dev/null
 chmod -R a+rX "$work"
 
-docker compose -p "$project" up -d --build
+docker compose -p "$project" build
+docker compose -p "$project" up -d
 
 echo "waiting for https://localhost/health ..."
 for _ in $(seq 60); do
@@ -53,16 +71,16 @@ for _ in $(seq 60); do
   sleep 2
 done
 echo "health: ${body:-<none>}"
-[[ "${body:-}" == *'"status":"ok"'* ]] || { echo "FAIL: health page not served"; cat "$work/compose.log" 2>/dev/null; exit 1; }
+[[ "${body:-}" == *'"status":"ok"'* ]] || { echo "::error::health page not served"; exit 1; }
 
 headers=$(curl -skI https://localhost/)
-grep -qi '^strict-transport-security:' <<< "$headers" || { echo "FAIL: no HSTS header"; exit 1; }
-curl -sI http://localhost/ | grep -q '^HTTP/1.1 301' || { echo "FAIL: http does not redirect"; exit 1; }
-curl -sk https://localhost/ | grep -q 'push-disabled-banner' || { echo "FAIL: push banner missing"; exit 1; }
+grep -qi '^strict-transport-security:' <<< "$headers" || { echo "::error::no HSTS header"; exit 1; }
+curl -sI http://localhost/ | grep -q '^HTTP/1.1 301' || { echo "::error::http does not redirect"; exit 1; }
+curl -sk https://localhost/ | grep -q 'push-disabled-banner' || { echo "::error::push banner missing"; exit 1; }
 if curl -s --max-time 3 http://localhost:8000/health > /dev/null; then
-  echo "FAIL: the app is reachable on port 8000 from the host"; exit 1
+  echo "::error::the app is reachable on port 8000 from the host"; exit 1
 fi
 if curl -s --max-time 3 http://localhost:8888/nodes.json > /dev/null; then
-  echo "FAIL: oxidized-web is reachable from the host"; exit 1
+  echo "::error::oxidized-web is reachable from the host"; exit 1
 fi
 echo "smoke test passed"
