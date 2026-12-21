@@ -1,0 +1,3 @@
+# protected_devices.yaml: never pushed to, even if allowlisted. Read only at startup.
+# Example list (the reference deployment's core, gateway and ISP switches):
+devices: [SW_Dawg, 4500XMain, CS-MDF-33, CS-MDF-34, JC-ISPSW-01, JC-ISPSW-02]

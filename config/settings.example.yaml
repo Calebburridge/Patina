@@ -1,0 +1,43 @@
+# Patina deployment settings. Copy to <config dir>/settings.yaml (outside git) and fill in.
+# Read once at startup. Patina refuses to start if anything is missing or invalid,
+# including any <placeholder> left unfilled in an enabled section.
+oxidized:
+  api_url: http://oxidized:8888          # oxidized-web REST API, internal network only
+  repo_path: /data/oxidized/configs.git  # read-only mount
+auth:
+  local:
+    enabled: true
+  oidc:
+    enabled: false
+    issuer: https://login.microsoftonline.com/<tenant-id>/v2.0
+    client_id: <app-id>
+    client_secret_file: /run/secrets/oidc_client_secret
+    redirect_uri: https://<patina-hostname>/auth/callback
+    role_claim: roles                    # Entra app roles; "groups" for other providers
+syslog:
+  host: <syslog-host>
+  port: 514
+  protocol: udp                          # udp | tcp
+email:
+  method: graph                          # smtp | graph
+  from: patina@<domain>
+  to: [<team-address>]
+  smtp:
+    host: <smtp-host>
+    port: 587
+    auth: oauth2                         # none | password | oauth2
+    # username: <smtp-user>              # auth: password only
+    # password_file: /run/secrets/smtp_password
+  oauth2:                                # used by graph, and by smtp when auth is oauth2
+    tenant_id: <tenant-id>
+    client_id: <app-id>
+    client_secret_file: /run/secrets/email_client_secret
+compliance:
+  nightly_cron: "0 2 * * *"
+  poll_minutes: 5
+push:                                    # writes stay off until PUSH_ENABLED=true
+  revert_timer_default_minutes: 5
+  revert_timer_min_minutes: 3
+  revert_timer_max_minutes: 15
+  max_devices_per_request: 10
+  max_backup_age_hours: 24

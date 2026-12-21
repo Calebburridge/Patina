@@ -1,0 +1,82 @@
+# Patina beside stock Oxidized. Deployment-specific files live outside git, by
+# default under ./local/ (see README.md). Nothing site-specific belongs here.
+name: patina
+
+services:
+  oxidized:
+    # Stock Oxidized with oxidized-web, used only for its REST API. No ports are
+    # published, so its UI is unreachable from outside the Docker networks.
+    image: oxidized/oxidized:0.38.1
+    restart: unless-stopped
+    environment:
+      CONFIG_RELOAD_INTERVAL: "600"
+    volumes:
+      - ${OXIDIZED_CONFIG_DIR:-./local/oxidized}:/home/oxidized/.config/oxidized
+      - oxidized-repo:/data/oxidized
+    networks: [backend, egress]
+
+  patina:
+    build: .
+    image: patina:local
+    restart: unless-stopped
+    environment:
+      PUSH_ENABLED: ${PUSH_ENABLED:-false}
+    volumes:
+      - ${PATINA_CONFIG_DIR:-./local/config}:/etc/patina:ro
+      - patina-data:/data/patina
+      - oxidized-repo:/data/oxidized:ro # Patina never writes to Oxidized's repo
+    networks: [backend, egress]
+    # These ports belong to nginx, which runs in this container's network
+    # namespace so that Patina itself listens only on 127.0.0.1.
+    ports:
+      - "443:443"
+      - "80:80"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status != 200)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  patina-worker:
+    image: patina:local
+    command: ["patina", "worker"]
+    restart: unless-stopped
+    depends_on:
+      patina:
+        condition: service_healthy # migrations have run
+    environment:
+      PUSH_ENABLED: ${PUSH_ENABLED:-false}
+    volumes:
+      - ${PATINA_CONFIG_DIR:-./local/config}:/etc/patina:ro
+      - patina-data:/data/patina
+    networks: [backend, egress]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # The write credential is added here, and only here, in Phase 3.
+
+  nginx:
+    image: nginx:1.30.9-alpine
+    restart: unless-stopped
+    network_mode: "service:patina"
+    depends_on:
+      patina:
+        condition: service_healthy
+    volumes:
+      - ./deploy/nginx/patina.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${PATINA_TLS_DIR:-./local/tls}:/etc/nginx/tls:ro
+
+networks:
+  backend:
+    internal: true # Patina <-> Oxidized API; no route out
+  egress: {}       # IdP, email, syslog, and SSH to devices
+
+volumes:
+  oxidized-repo: {}
+  patina-data: {}

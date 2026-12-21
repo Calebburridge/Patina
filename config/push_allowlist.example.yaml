@@ -1,0 +1,3 @@
+# push_allowlist.yaml: hostnames as they appear in Oxidized. Empty until the push pilot.
+# Read only at startup. Edit the deployment copy on the host, never from the UI.
+devices: []

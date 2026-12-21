@@ -1,0 +1,24 @@
+# Deployment copies of config, TLS material and secrets never go in git.
+/local/
+/secrets/
+config/settings.yaml
+config/push_allowlist.yaml
+config/protected_devices.yaml
+*.pem
+*.key
+*.db
+*.db-wal
+*.db-shm
+
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+*.egg-info/
+build/
+dist/

@@ -1,0 +1,35 @@
+# Minimal stock Oxidized config for running beside Patina. Copy to
+# <OXIDIZED_CONFIG_DIR>/config and adjust. This is Oxidized's own file; Patina
+# never edits it. Use Oxidized's READ-ONLY device account here.
+---
+username: <read-only-username>
+password: <read-only-password>
+interval: 3600
+timeout: 30
+retries: 2
+input:
+  default: ssh
+  ssh:
+    secure: true
+output:
+  default: git
+  git:
+    user: Oxidized
+    email: oxidized@<domain>
+    single_repo: true
+    repo: /data/oxidized/configs.git # matches oxidized.repo_path in Patina's settings
+source:
+  default: csv
+  csv:
+    file: /home/oxidized/.config/oxidized/router.db
+    delimiter: !ruby/regexp /:/
+    map:
+      name: 0
+      model: 1
+      group: 2
+# oxidized-web: REST API for Patina on the internal Docker network only.
+extensions:
+  oxidized-web:
+    load: true
+    listen: 0.0.0.0
+    port: 8888
