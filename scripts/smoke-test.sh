@@ -15,6 +15,9 @@ cleanup() {
     docker compose -p "$project" logs --no-color --tail 80 || true
     if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
       # Annotations are readable without signing in to GitHub.
+      up=$(tail -c 3000 "$work/up.log" 2>/dev/null || true)
+      up=${up//'%'/'%25'}; up=${up//$'\r'/'%0D'}; up=${up//$'\n'/'%0A'}
+      echo "::error title=smoke: compose up output::${up:-<none>}"
       for svc in patina patina-worker nginx oxidized; do
         out=$(docker compose -p "$project" logs --no-color --tail 25 "$svc" 2>&1 || true)
         out=${out//'%'/'%25'}; out=${out//$'\r'/'%0D'}; out=${out//$'\n'/'%0A'}
@@ -65,7 +68,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=localhost" \
 chmod -R a+rX "$work"
 
 docker compose -p "$project" build
-docker compose -p "$project" up -d
+docker compose -p "$project" up -d 2>&1 | tee "$work/up.log"
 
 echo "waiting for https://localhost/health ..."
 for _ in $(seq 60); do
