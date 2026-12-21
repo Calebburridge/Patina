@@ -26,7 +26,9 @@ cleanup() {
     fi
   fi
   docker compose -p "$project" down -v --remove-orphans > /dev/null 2>&1 || true
-  rm -rf "$work"
+  # Oxidized takes ownership of files in its bind-mounted config dir, so a
+  # plain rm can fail. Cleanup must never change the test result.
+  rm -rf "$work" 2> /dev/null || sudo -n rm -rf "$work" 2> /dev/null || true
   exit $status
 }
 trap cleanup EXIT
