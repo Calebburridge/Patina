@@ -8,7 +8,7 @@ written from public documentation. Expect real devices to show prompts, messages
 
 | | Result |
 |---|---|
-| Device, application and documentation tests | 245 passed |
+| Device, application and documentation tests | 246 passed |
 | Browser tests, in Edge on Windows | 17 passed |
 | 500 devices, and killing the program | 4 passed |
 | Known vulnerabilities in the locked dependencies (`pip-audit`) | None |
@@ -77,6 +77,9 @@ not predict how long a real network takes.
 and follows the README: start the demo, create the admin, wait for the first backup of 22 devices, stop, reset, uninstall, and
 check that nothing is left behind.
 
+The demo was also run inside WSL2 with Ubuntu 26.04: first backup of 22 devices, a change noticed through syslog, stop, reset and
+uninstall. The Python environment was built with `uv` there. Without `python3-venv`, the start script says what to install.
+
 **Compared with the [research table](RESEARCH.md)** as someone used to SolarWinds NCM would.
 
 | Gap | Outcome |
@@ -87,10 +90,17 @@ check that nothing is left behind.
 | No ready-made CIS, PCI or STIG packs | Not in 1.0. Eight starter rules are included |
 | No firmware upgrades, SNMP inventory or end-of-life data | Not in 1.0 |
 
+**Found and fixed.**
+
+| Problem | Fix |
+|---|---|
+| **On some Windows machines the page stayed blank.** Windows can list `.js` files as plain text, and browsers then refuse to run them. The CI machine had this, the development machine did not | Patina sets the file types itself, and the README check verifies them |
+
 ## Still open
 
 - No test on real hardware, for any platform.
-- The README was followed on an Ubuntu runner, not inside WSL. The steps are the same, but WSL itself was not proven.
+- In WSL, the `sudo apt install python3-venv` step was not run, because it needs the owner's password. That step was proven
+  on the Ubuntu runner.
 - Restores that undo differences can put dependent lines in the wrong order on complex configs. Patina shows them first, and
   reports a restore that did not match.
 - The timed revert on IOS varies between releases, according to user reports.

@@ -794,3 +794,21 @@ async def test_every_config_can_be_taken_out_at_once(make_app):
         assert "<secret:" in masked.read(f).decode() and "<secret:" not in full.read(f).decode()
     log = (await a.admin.get("/audit?action=secrets")).json()["items"]
     assert "all 2 current configs" in log[0]["target"]
+
+
+async def test_scripts_work_when_windows_calls_them_plain_text(make_app, monkeypatch):
+    import mimetypes
+
+    import httpx
+
+    for ext in (".js", ".mjs", ".css"):
+        monkeypatch.setitem(mimetypes.types_map, ext, "text/plain")
+        mimetypes.add_type("text/plain", ext)
+    try:
+        a = await make_app()
+        base = str(a.admin.base_url).split("/api")[0]
+        async with httpx.AsyncClient() as c:
+            for path, kind in {"/js/app.js": "text/javascript", "/vendor/htm.mjs": "text/javascript", "/style.css": "text/css"}.items():
+                assert (await c.get(base + path)).headers["content-type"].startswith(kind), path
+    finally:
+        mimetypes.init()

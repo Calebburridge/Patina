@@ -23,6 +23,10 @@ from .scheduler import Scheduler
 
 log = logging.getLogger("patina")
 WEB = Path(__file__).parent / "web"
+# Windows keeps file types in the registry, where other programs change them. A script served as text/plain is refused
+# by the browser, and the page stays blank. So Patina never asks the system.
+TYPES = {".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml",
+         ".woff2": "font/woff2"}  # fmt: skip
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; "
        "connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")  # fmt: skip
 
@@ -72,6 +76,15 @@ class Guard:
         await self.app(scope, receive, add_headers if scope["type"] == "http" else send)
 
 
+class Web(StaticFiles):
+    def file_response(self, full_path, *args, **kw):
+        r = super().file_response(full_path, *args, **kw)
+        kind = TYPES.get(Path(full_path).suffix.lower())
+        if kind and "content-type" in r.headers:
+            r.headers["content-type"] = kind if kind.startswith(("font", "image")) else f"{kind}; charset=utf-8"
+        return r
+
+
 def create_app(core: Core, *, setup_code: str = "", allowed_hosts: set[str] | None = None, on_start=None) -> FastAPI:
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -114,6 +127,6 @@ def create_app(core: Core, *, setup_code: str = "", allowed_hosts: set[str] | No
         return JSONResponse({"detail": str(exc.args[0]) if exc.args and " " in str(exc.args[0]) else "Not found."}, 404)
 
     app.include_router(router)
-    app.mount("/", StaticFiles(directory=WEB, html=True), name="web")
+    app.mount("/", Web(directory=WEB, html=True), name="web")
     app.add_middleware(Guard, allowed_hosts=allowed_hosts)
     return app

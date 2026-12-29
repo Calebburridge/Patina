@@ -27,6 +27,9 @@ for _ in range(300):
 else:
     sys.exit("The demo did not start within 5 minutes.")
 assert b"<title>Patina" in web.open(BASE + "/").read()
+for file, kind in {"js/app.js": "text/javascript", "vendor/htm.mjs": "text/javascript", "style.css": "text/css"}.items():
+    got = web.open(f"{BASE}/{file}").headers["Content-Type"]
+    assert got.startswith(kind), f"{file} is served as {got}, which a browser refuses"
 call("/setup", {"username": "admin", "password": "smoke-test-password"})
 for _ in range(120):
     jobs = call("/jobs")["items"]

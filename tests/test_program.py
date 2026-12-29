@@ -128,7 +128,7 @@ def test_killed_during_a_backup(program):
     p = program
     p.finish(p.get("/jobs")["items"][-1]["id"])
     before = {d["id"]: d["running_id"] for d in p.get("/devices")["items"]}
-    p.cli("sim", "fault", "all", "slow")
+    p.cli("sim", "fault", "all", "stall")  # Half a config, then silence, so the kill always lands in the middle.
     jid = p.post("/backup", all=True)["job_id"]
     time.sleep(1)
     p.kill()
@@ -136,6 +136,7 @@ def test_killed_during_a_backup(program):
     j = p.get(f"/jobs/{jid}")
     assert j["status"] == "interrupted" and j["counts"].get("interrupted", 0) >= 1, j["counts"]
     assert {d["id"]: d["running_id"] for d in p.get("/devices")["items"]} == before, "no partial capture was stored"
+    p.cli("sim", "clear", "all")
     j = p.finish(p.post(f"/jobs/{jid}/retry")["job_id"])
     assert j["status"] == "ok", j["counts"]
 
