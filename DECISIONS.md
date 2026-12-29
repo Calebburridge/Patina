@@ -100,8 +100,8 @@ lock another user out for five minutes.
 
 **30. Dependencies are pinned by hash, to versions at least a week old.** *Why:* hijacked packages are usually found within days.
 
-**31. AsyncSSH is under EPL-2.0.** *Why:* Patina uses it unmodified as a separate package, which is compatible with MIT for
-Patina's own code.
+**31. AsyncSSH is used under GPL-2.0-or-later.** It is offered under that or EPL-2.0. *Why:* the GPL choice is compatible with the
+AGPL v3 that Patina uses (see 46).
 
 ## Left out
 
@@ -148,3 +148,7 @@ can be reversed.
 
 **45. A logo is stored in the database and recognized by its content.** An SVG is served with a policy that blocks scripts. *Why:* the
 logo is public on the sign-in page, and it moves with the backup of the data folder.
+
+**46. Patina is under the GNU AGPL v3, not MIT.** The owner's choice, made in December 2026. The package metadata says
+`AGPL-3.0-only`, because nothing states that later versions apply. *Effect:* anyone who changes Patina and offers it over a network
+has to offer its users the source. Copies taken while it was under MIT keep those terms.

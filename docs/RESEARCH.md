@@ -55,7 +55,7 @@ Limits of this research:
 | **Windows only**, plus Windows Server and SQL Server licences | PeerSpot [14][21] | Runs on Windows and Linux/WSL with Python only. Storage is an embedded SQLite file. |
 | Bulk change needs regex and scripting skill | PeerSpot [21] | Plain commands with `{{ variables }}` and a per-device preview. |
 | Narrow vendor support, slow to extend | PeerSpot [14], G2 *(extract)* | A platform is one YAML file dropped into a folder. |
-| Core functions behind paid tiers | rConfig comparison page [7] | MIT licence, no tiers. |
+| Core functions behind paid tiers | rConfig comparison page [7] | AGPL v3 licence, no tiers. |
 | Hard to deploy | PeerSpot *(extract)*, G2 *(extract)* | One command from clone to a running demo. |
 | Maintainer shortage | Oxidized README [10] | A real risk for Patina too. Drivers are data, and the simulator lets anyone test a change without hardware. |
 
