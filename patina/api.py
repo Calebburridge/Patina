@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import ipaddress
 import json
 import re
 import sqlite3
@@ -150,7 +151,17 @@ def state(request: Request, core: C):
         out["user"] = {k: user[k] for k in ("id", "username", "role")}
         out["platforms"] = [d.public() for d in sorted(core.registry.drivers.values(), key=lambda d: d.label)]
         out["events"] = EVENTS
+        out["revert_minutes"] = core.db.setting("revert_minutes")
+        if core.demo:
+            out["real_devices"] = sum(1 for d in core.db.all("SELECT host FROM devices") if not simulated(d["host"]))
     return out
+
+
+def simulated(host: str) -> bool:
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return host.lower() == "localhost"
 
 
 @router.post("/setup")
@@ -998,6 +1009,23 @@ def target_count(body: TargetIn, user: Viewer, core: C):
     return {"count": len(ids), "devices": [r for r in rows if r["id"] in pick]}
 
 
+@router.post("/safety")
+def safety(body: TargetIn, user: Operator, core: C):
+    """Which of these devices can undo a bad change by themselves."""
+    out = []
+    for did in core.select(body.model_dump()):
+        d = core.device(did)
+        if d["platform"] not in core.registry.drivers:
+            continue
+        drv = core.driver(d["platform"])
+        if drv.safety.get("requires") and not d["running_id"]:
+            s = {"level": "unknown", "label": "Not known yet", "detail": "Back the device up first."}
+        else:
+            s = ops.safety_status(drv, core.raw(d["running_id"]) if drv.safety.get("requires") else "")
+        out.append({"id": did, "name": d["name"], **s})
+    return out
+
+
 @router.post("/backup")
 async def backup(body: TargetIn, user: Operator, core: C, request: Request):
     ids = core.select(body.model_dump())
@@ -1012,7 +1040,7 @@ async def backup(body: TargetIn, user: Operator, core: C, request: Request):
 class Rollout(BaseModel):
     save: bool = False
     use_safety: bool = True
-    revert_minutes: int = Field(5, ge=2, le=60)
+    revert_minutes: int | None = Field(None, ge=2, le=60)  # None takes the setting.
     stop_on_error: bool = True
     answer_prompts: bool = False
     canary_ids: list[int] = []
@@ -1049,6 +1077,7 @@ def preview(core: Core, plan_id: int, items: list[dict], options: dict, title: s
 
 def new_plan(core: Core, user: dict, kind: str, title: str, opts: dict, payloads: dict[int, dict], items: list[dict]) -> dict:
     """Store the plan and add the commands that Patina itself sends around the user's lines."""
+    opts["revert_minutes"] = opts["revert_minutes"] or core.db.setting("revert_minutes")
     pid = core.db.insert("plans", user_id=user["id"], created_at=time.time(), type=kind, title=title, options=json.dumps(opts),
                          body=b"", device_count=len(payloads))  # fmt: skip
     for item in items:
@@ -1615,7 +1644,7 @@ def channel_delete(cid: int, user: Admin, core: C):
 # -- settings ----------------------------------------------------------------------------------
 
 LIMITS = {"concurrency": (1, 500), "device_timeout": (30, 7200), "silence_timeout": (3, 600), "connect_timeout": (2, 120), "keep_versions": (0, 100000),
-          "keep_days": (0, 36500), "stale_hours": (1, 8760), "old_days": (1, 3650), "syslog_port": (1, 65535), "syslog_delay": (0, 3600), "session_hours": (1, 720)}  # fmt: skip
+          "keep_days": (0, 36500), "stale_hours": (1, 8760), "old_days": (1, 3650), "revert_minutes": (2, 60), "syslog_port": (1, 65535), "syslog_delay": (0, 3600), "session_hours": (1, 720)}  # fmt: skip
 
 
 @router.get("/settings")
@@ -1643,8 +1672,6 @@ async def settings_put(user: Admin, core: C, request: Request, body: Annotated[d
             if k == "base_url" and v and not re.match(r"^https?://\S+$", v):
                 raise HTTPException(422, "The address must start with https:// or http://.")
             if k == "syslog_bind":
-                import ipaddress
-
                 try:
                     ipaddress.ip_address(v)
                 except ValueError:

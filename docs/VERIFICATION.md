@@ -8,9 +8,9 @@ written from public documentation. Expect real devices to show prompts, messages
 
 | | Result |
 |---|---|
-| Device, application and documentation tests | 286 passed |
-| Browser tests, in Edge on Windows | 19 passed |
-| 500 devices, and killing the program | 4 passed |
+| Device, application and documentation tests | 287 passed |
+| Browser tests, in Edge on Windows | 22 passed |
+| 500 devices, and killing the program | 5 passed |
 | Known vulnerabilities in the locked dependencies (`pip-audit`) | None |
 | CI on Windows and Linux, with Python 3.12 and 3.14 | See the checks on the pull request |
 
@@ -152,3 +152,13 @@ that should pass and fail. A browser test uses New job, the frameworks and the b
 
 **Found and fixed:** an SVG logo without a fixed size was invisible on the sign-in page. The first framework mapping matched type 7
 "password encryption" to PCI DSS 8.3.2, which asks for strong cryptography.
+
+## After trying real hardware
+
+**Automated:** a test adds a login and a device to a demo, then stops it, kills it, and leaves data from an older run, and checks each
+time that the folder and the key are gone and that real data is untouched. Browser tests add a group and a credential from the Add
+device dialog, reconnect a terminal, set up the IOS safety net, and undo a change.
+
+**By hand:** a demo was run with the real Windows Credential Manager. It held one key during the demo and none after.
+
+**Still unproven:** the safety timers have only run against the simulator. Try them on a device you can reach another way.

@@ -74,6 +74,12 @@ folder rather than under `/mnt/c`, which is slow.
 
 To run the demo on Windows and in WSL at the same time, give one of them another port with `--port 8421`.
 
+## A demo leaves nothing behind
+
+Every demo starts empty, and its data is deleted when it stops: devices, logins, backups, audit log, and the key that encrypted
+them. That also happens if the window is closed or the program crashes. After a power cut, the next demo deletes it as it starts.
+You can add a real device to try Patina on it. Files you download from Patina are yours to delete. To keep data, use `start`.
+
 ## Try breaking it
 
 While the demo runs, open a second window in the same folder. These commands control the simulated devices.
@@ -96,7 +102,7 @@ On Linux, use `./patina.sh` in place of `.\patina.cmd`.
 | Start | `.\patina.cmd start` | `./patina.sh start` |
 | Stop | `Ctrl+C`, or `.\patina.cmd stop` | `Ctrl+C`, or `./patina.sh stop` |
 | Update | `git pull`, then start again | the same |
-| Reset the demo | `.\patina.cmd reset` | `./patina.sh reset` |
+| Delete a demo left by a power cut | `.\patina.cmd reset` | `./patina.sh reset` |
 | Delete all real data | `.\patina.cmd reset --real` | `./patina.sh reset --real` |
 | Forgotten password | `.\patina.cmd reset-password NAME` | `./patina.sh reset-password NAME` |
 | Uninstall | `.\patina.cmd uninstall`, then delete the folder | `./patina.sh uninstall`, then delete the folder |

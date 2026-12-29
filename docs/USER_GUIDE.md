@@ -59,6 +59,29 @@ takes another backup, and shows the difference.
 | **Unknown** | **Check the device.** Patina lost contact, or was stopped, before it could prove the result |
 | Skipped | Nothing was sent |
 
+## The safety net for changes
+
+It is on by default. Patina makes the change, logs in again, and only then confirms it. If it cannot log in, the device goes back
+to its old config by itself. **Push > Rollout and safety** shows what each chosen device can do:
+
+| Platform | If the change cuts off access | If a line is rejected |
+|---|---|---|
+| Cisco IOS and IOS-XE, once set up | Undone by a timer | Undone |
+| Junos, Aruba AOS-CX, HPE Comware 7 | Undone by a timer | Undone |
+| Cisco NX-OS, Dell OS10 | **Stays** | Undone |
+| Cisco ASA, Aruba AOS-S, Dell OS9 | **Stays** until a reload, if it was not saved | Earlier lines stay |
+
+**Setting up IOS and IOS-XE:** they need an `archive` section with a `path`. Select **Set up…** on the Push page, or **Set it up** on
+the device's Details tab. Patina fills in the lines, you preview them, and send. This is needed once per device. If the model has no
+`flash:`, change the path first. Releases differ, so try it on one device that you can reach another way.
+
+**How long it waits** is 5 minutes. Change it for one push on the Push page, or for all under **Settings > Backups and access**.
+
+**Afterwards,** open the job, select **Details** on a device and then **Undo this change…**. Patina previews the lines that bring back
+the config from before the job. Later changes to that device are undone with it, so read the preview.
+
+For devices without a timer, leave **Save to startup config** off until you know the change is good, and send it to a canary first.
+
 ## Restoring
 
 Open a device, choose a version, and select **Restore this version**. Patina reads the device again, shows the commands that
@@ -72,6 +95,9 @@ backup matches the version you chose.
 **New session** opens a tab with the device's saved login. Patina writes each command to the audit log as the device echoed it.
 **Record session** also keeps the output, encrypted. Passwords typed at a password prompt are never recorded. Copy with
 `Ctrl+Shift+C`, and paste with `Ctrl+Shift+V`.
+
+When a session has ended, `Ctrl+R` connects again in the same tab. If you closed the tab and no other is open, it reopens the last one.
+In an open session, `Ctrl+R` goes to the device.
 
 ## Jobs
 

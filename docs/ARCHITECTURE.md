@@ -23,6 +23,7 @@ scheduler.py ── jobs.py          alerts.py ── email, webhook
 | `transport.py` | SSH and Telnet connections, algorithms and host keys |
 | `restore.py` | Works out the lines that turn one config into another |
 | `diffing.py`, `textproc.py` | Diffs, noise filters, masking, finding errors in output |
+| `demo.py` | Deletes the demo's data and key, before and after every demo |
 | `frameworks.py` | Frameworks, their controls, and the rules that go with them |
 | `brand.py` | Company name and logo |
 | `compliance.py`, `discovery.py`, `scheduler.py`, `cron.py`, `alerts.py` | What their names say |

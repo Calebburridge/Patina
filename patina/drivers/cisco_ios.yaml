@@ -57,6 +57,8 @@ safety:
   detail: The device undoes the change by itself unless Patina logs in again and confirms it. Behaviour varies between IOS releases, so test it on one device first.
   requires: '(?m)^archive\n(?: .*\n)*? path \S+'
   requires_hint: 'This device has no "archive" section with a "path", which the revert timer needs. The change will be made without a safety net.'
+  # What a user can push once to meet the requirement. "flash:" exists on nearly every model.
+  setup: [archive, ' path flash:patina-archive', ' maximum 5']
   enter: 'configure terminal revert timer {minutes}'
   confirm: [{command: configure confirm, reject: '(?i)no rollback confirmed change pending'}]
   abort: [configure revert now]

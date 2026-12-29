@@ -8,6 +8,10 @@ build/
 dist/
 
 # Never commit data from a running Patina
+patina-configs-*.zip
+patina-*.csv
+*.cfg
+*recovery*.json
 *.db
 *.db-*
 *.key

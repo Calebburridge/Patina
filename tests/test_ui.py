@@ -551,3 +551,108 @@ async def test_branding_new_job_and_frameworks(make_app, browser):
     assert await p.p.evaluate("document.querySelector('.gate .brand img').getBoundingClientRect().width") > 200
     await p.shot("signin")
     assert not p.problems, p.problems
+
+
+async def test_add_device_with_new_group_and_credential(make_app, browser):
+    a = await make_app("ios")
+    p = await open_page(browser, a)
+    await sign_in(p)
+    await p.go("/devices?add=1")
+    device = p.p.get_by_role("dialog", name="Add a device")
+    await p.fill("Name", "closet-9", device)
+    await p.fill("Address", "127.0.0.99", device)
+    await p.click("Add a group", scope=device)
+    group = p.p.get_by_role("dialog", name="Add a group")
+    await p.p.keyboard.press("Escape")
+    await group.wait_for(state="hidden")
+    assert await device.is_visible(), "Escape closes only the dialog on top"
+    await p.click("Add a group", scope=device)
+    await p.fill("Name", "Closets", group)
+    await p.click("Save", scope=group)
+    await group.wait_for(state="hidden")
+    await p.click("Add a credential", scope=device)
+    cred = p.p.get_by_role("dialog", name="Add a credential")
+    await p.fill("Name", "Closet login", cred)
+    await p.fill("Username", "closet", cred)
+    await p.click("Password", scope=cred)
+    await cred.get_by_label("Password", exact=True).fill("Pa55-for-the-closet")
+    await p.shot("add_device_credential")
+    await p.click("Save", scope=cred)
+    await cred.wait_for(state="hidden")
+    await p.shot("add_device")
+    await p.click("Add device", scope=device)
+    await device.wait_for(state="hidden")
+    d = a.core.db.one("""SELECT d.name, g.name grp, c.name cred, c.password FROM devices d JOIN groups g ON g.id=d.group_id
+                         JOIN credentials c ON c.id=d.credential_id WHERE d.name='closet-9'""")
+    assert (d["grp"], d["cred"]) == ("Closets", "Closet login")
+    for f in a.core.home.glob("patina.db*"):
+        assert b"Pa55-for-the-closet" not in f.read_bytes(), "a password is only ever stored encrypted"
+    assert not p.problems, p.problems
+
+
+async def test_safety_net_setup_and_undo(make_app, browser):
+    a = await make_app("ios")
+    (ios,) = a.ids
+    await a.backup()
+    p = await open_page(browser, a)
+    await sign_in(p)
+    await p.go(f"/push?ids={a.ids[ios]}")
+    await p.p.get_by_label("Commands", exact=True).fill("ntp server 10.8.8.8")
+    await p.see("is not set up for it")
+    await p.shot("safety_net")
+    await p.click("Set up…")
+    await p.see("One-time setup.")
+    await p.until("() => document.querySelector('textarea').value.startsWith('archive')")
+    await p.click(re.compile("Preview for 1 device"))
+    await p.p.locator("#cc").fill("1")
+    await p.click("Send to 1 device")
+    await p.until("() => document.querySelector('.page-head .st')?.textContent === 'OK'")
+
+    # The change that was being written is still there, and now has a timer.
+    await p.go("/push")
+    await p.see("undoes the change by itself")
+    assert await p.p.get_by_label("Commands", exact=True).input_value() == "ntp server 10.8.8.8"
+    await p.click(re.compile("Preview for 1 device"))
+    await p.see("configure terminal revert timer 5")
+    await p.p.locator("#cc").fill("1")
+    await p.click("Send to 1 device")
+    await p.until("() => document.querySelector('.page-head .st')?.textContent === 'OK'")
+    await p.click("Undo this change…")
+    await p.see("no ntp server 10.8.8.8")
+    await p.shot("undo")
+    assert not p.problems, p.problems
+
+
+async def test_reconnect_with_ctrl_r(make_app, browser):
+    a = await make_app("ios")
+    (ios,) = a.ids
+    p = await open_page(browser, a)
+    await sign_in(p)
+
+    async def wait(text, n=1):
+        await p.until("([t, n]) => [...document.querySelectorAll('.tbox')].some(b => b.offsetParent && (b.querySelector('.xterm-rows')?.textContent.split(t).length || 0) > n)",
+                      [text, n], 15)  # fmt: skip
+
+    def sessions():
+        return a.core.db.val("SELECT COUNT(*) FROM terminals")
+
+    await p.go(f"/terminal/{a.ids[ios]}")
+    await wait(ios + ">")
+    await p.p.keyboard.press("Control+r")
+    await p.p.wait_for_timeout(500)
+    assert sessions() == 1, "in an open session the key belongs to the device"
+    await p.p.keyboard.type("exit\n")
+    await wait("Press Ctrl+R to reconnect")
+    await p.shot("terminal_closed")
+    await p.p.keyboard.press("Control+r")
+    await p.until("() => document.querySelector('.ttabs .st.ok')")
+    assert sessions() == 2
+    await wait("Press Ctrl+R to reconnect")  # What was on screen is still there.
+
+    # A closed tab comes back too.
+    await p.click("Close " + ios)
+    await p.see("No open sessions")
+    await p.p.keyboard.press("Control+r")
+    await p.until("() => document.querySelector('.ttabs .st.ok')")
+    assert sessions() == 3
+    assert not p.problems, p.problems
