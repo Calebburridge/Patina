@@ -116,9 +116,8 @@ class SyslogTrigger(asyncio.DatagramProtocol):
         for r in rows[:1]:
             pattern = self.core.driver(r["platform"]).syslog_change
             if pattern and regex.search(pattern, text, timeout=RE_TIMEOUT) and not self.jobs.locks[r["id"]].locked():
-                old = self.due.pop(r["id"], None)
-                if old:
-                    old.cancel()
+                if r["id"] in self.due:
+                    return  # Restarting the timer would let a chatty device put its backup off for ever.
                 delay = float(self.core.db.setting("syslog_delay"))
                 self.due[r["id"]] = asyncio.get_running_loop().call_later(delay, self._fire, r["id"], r["name"])
 

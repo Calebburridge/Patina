@@ -1,3 +1,4 @@
+import asyncio
 import itertools
 import os
 import sys
@@ -82,3 +83,110 @@ async def lab_factory():
 
 
 ALL_KINDS = list(PLATFORMS)
+
+
+# -- the whole application -------------------------------------------------------------------------
+
+ADMIN = ("admin", "admin-password-1")
+
+
+class App:
+    """A real Patina server on a loopback port, with simulated devices behind it."""
+
+    def __init__(self, core, app, server, lab, base):
+        self.core, self.app, self.server, self.lab, self.base = core, app, server, lab, base
+        self.clients = []
+        self.ids: dict[str, int] = {}
+
+    def client(self, token: str | None = None):
+        import httpx
+
+        c = httpx.AsyncClient(base_url=self.base + "/api", headers={"X-Patina": "1"}, timeout=60)
+        self.clients.append(c)
+        return c
+
+    async def login(self, name: str, password: str):
+        c = self.client()
+        r = await c.post("/login", json={"username": name, "password": password})
+        assert r.status_code == 200, r.text
+        return c
+
+    async def user(self, role: str):
+        pw = f"{role}-password-1"
+        r = await self.admin.post("/users", json={"username": role, "role": role, "password": pw})
+        assert r.status_code == 200, r.text
+        return await self.login(role, pw)
+
+    async def done(self, job_id: int) -> dict:
+        await asyncio.wait_for(self.app.state.jobs.wait(job_id), 90)
+        return (await self.admin.get(f"/jobs/{job_id}")).json()
+
+    async def backup(self, *names: str) -> dict:
+        body = {"device_ids": [self.ids[n] for n in names]} if names else {"all": True}
+        r = await self.admin.post("/backup", json=body)
+        assert r.status_code == 200, r.text
+        return await self.done(r.json()["job_id"])
+
+    async def plan(self, names, body, mode="config", client=None, **kw) -> dict:
+        options = kw.pop("options", {})
+        r = await (client or self.admin).post("/plans/push", json={
+            "target": {"device_ids": [self.ids[n] for n in names]}, "body": body, "mode": mode, "options": options, **kw})  # fmt: skip
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    async def run(self, plan: dict, client=None, wait=True):
+        r = await (client or self.admin).post(f"/plans/{plan['id']}/run", json={"confirm_count": plan["device_count"]})
+        assert r.status_code == 200, r.text
+        return await self.done(r.json()["job_id"]) if wait else r.json()["job_id"]
+
+    async def push(self, names, body, **kw) -> dict:
+        return await self.run(await self.plan(names, body, **kw))
+
+
+@pytest.fixture
+async def make_app(lab_factory, tmp_path):
+    import uvicorn
+
+    from patina.app import create_app
+    from patina.core import Core
+
+    running = []
+
+    async def make(*kinds: str, home=None, setup=True, setup_code="", **spec) -> App:
+        lab = await lab_factory(*kinds, **spec) if kinds else None
+        core = Core(home or tmp_path / "home")
+        core.db.set_setting("silence_timeout", 4)
+        core.db.set_setting("connect_timeout", 4)
+        core.db.run("UPDATE schedules SET enabled=0")
+        app = create_app(core, setup_code=setup_code, allowed_hosts={"127.0.0.1", "localhost"})
+        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning", access_log=False, timeout_graceful_shutdown=2))
+        task = asyncio.ensure_future(server.serve())
+        while not server.started:
+            assert not task.done(), "the server did not start"
+            await asyncio.sleep(0.02)
+        port = server.servers[0].sockets[0].getsockname()[1]
+        a = App(core, app, server, lab, f"http://127.0.0.1:{port}")
+        a.task = task
+        running.append(a)
+        if not setup:
+            return a
+        a.admin = a.client()
+        r = await a.admin.post("/setup", json={"username": ADMIN[0], "password": ADMIN[1]})
+        assert r.status_code == 200, r.text
+        r = await a.admin.post("/credentials", json={"name": "Lab", "username": "netops", "password": "sim-pass", "enable": "sim-enable"})
+        assert r.status_code == 200, r.text
+        for d in lab.fleet.devices.values() if lab else []:
+            telnet = bool(d.telnet_port)
+            r = await a.admin.post("/devices", json={
+                "name": d.name, "host": d.host, "port": d.telnet_port if telnet else d.ssh_port, "protocol": "telnet" if telnet else "ssh",
+                "allow_telnet": telnet, "platform": d.driver, "site": "Lab", "allow_legacy": bool(d.spec.get("legacy"))})  # fmt: skip
+            assert r.status_code == 200, r.text
+            a.ids[d.name] = r.json()["id"]
+        return a
+
+    yield make
+    for a in running:
+        for c in a.clients:
+            await c.aclose()
+        a.server.should_exit = True
+        await asyncio.wait_for(a.task, 40)

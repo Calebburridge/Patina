@@ -281,13 +281,13 @@ def overview(user: Viewer, core: C):
     overdue = db.all("""SELECT id, name, host, platform, last_success FROM devices WHERE enabled=1 AND status IN ('ok','never')
         AND (last_success IS NULL OR last_success<?) ORDER BY last_success LIMIT 60""", stale)
     unsaved = db.all("SELECT id, name, host, platform, last_success FROM devices WHERE enabled=1 AND unsaved=1 ORDER BY name LIMIT 60")
-    days = db.all("""SELECT CAST((? - created_at)/86400 AS INTEGER) ago, SUM(cause='external') external, SUM(cause='patina') patina
-        FROM configs WHERE kind='running' AND cause<>'first' AND created_at>? GROUP BY ago""", now, now - 14 * 86400)
+    fleet = [[r["id"], r["name"], "stale" if r["status"] == "ok" and r["last_success"] < stale else r["status"], r["last_success"]] for r in
+             db.all("SELECT id, name, status, last_success FROM devices WHERE enabled=1 ORDER BY name COLLATE NOCASE LIMIT 5000")]  # fmt: skip
     comp = db.one("SELECT COALESCE(SUM(status='fail'),0) fail, COALESCE(SUM(status='pass'),0) pass FROM findings")
     broken = db.val("SELECT COUNT(DISTINCT device_id) FROM findings WHERE status='fail'")
     jobs = db.all("SELECT id, title, type, status, created_at FROM jobs WHERE status IN ('running','queued','paused') ORDER BY id DESC LIMIT 5")
     nxt = db.one("SELECT name, next_run FROM schedules WHERE enabled=1 AND next_run IS NOT NULL ORDER BY next_run LIMIT 1")
-    return {"counts": counts, "changes": changes, "failing": failing, "overdue": overdue, "unsaved": unsaved, "days": days,
+    return {"counts": counts, "changes": changes, "failing": failing, "overdue": overdue, "unsaved": unsaved, "fleet": fleet,
             "compliance": {**(comp or {}), "devices_failing": broken}, "active_jobs": jobs, "next_schedule": nxt,
             "stale_hours": db.setting("stale_hours"),
             "host_key_alerts": db.val("SELECT COUNT(*) FROM host_keys WHERE new_fingerprint IS NOT NULL")}  # fmt: skip
@@ -493,10 +493,15 @@ class Bulk(BaseModel):
 @router.post("/devices/bulk")
 def device_bulk(body: Bulk, user: Admin, core: C):
     db, v = core.db, body.value
-    if body.action == "group":
-        check_refs(core, int(v) if v else None, None)
-    if body.action == "credential":
-        check_refs(core, None, int(v) if v else None)
+    ref: int | None = None
+    if body.action in ("group", "credential"):
+        if v and not str(v).isdigit():
+            raise HTTPException(422, f"Choose a {body.action} from the list.")
+        ref = int(v) if v else None
+        check_refs(core, ref if body.action == "group" else None, ref if body.action == "credential" else None)
+    column = {"group": ("group_id", ref), "credential": ("credential_id", ref), "site": ("site", str(v or "").strip()),
+              "enable": ("enabled", 1), "disable": ("enabled", 0), "allow_legacy": ("allow_legacy", int(bool(v))),
+              "allow_telnet": ("allow_telnet", int(bool(v)))}  # fmt: skip
     if body.action in ("add_tag", "remove_tag") and (not str(v or "").strip() or "," in str(v) or len(str(v)) > 60):
         raise HTTPException(422, "Enter one tag without commas.")
     if body.action == "site" and len(str(v or "")) > 120:
@@ -513,10 +518,7 @@ def device_bulk(body: Bulk, user: Admin, core: C):
             elif body.action == "remove_tag":
                 n += db.run("DELETE FROM device_tags WHERE device_id=? AND tag=?", i, str(v).strip())
             else:
-                col, val = {"group": ("group_id", int(v) if v else None), "site": ("site", str(v or "").strip()),
-                            "credential": ("credential_id", int(v) if v and body.action == "credential" else None),
-                            "enable": ("enabled", 1), "disable": ("enabled", 0), "allow_legacy": ("allow_legacy", int(bool(v))),
-                            "allow_telnet": ("allow_telnet", int(bool(v)))}[body.action] if body.action != "site" else ("site", str(v or "").strip())  # fmt: skip
+                col, val = column[body.action]
                 n += db.update("devices", i, **{col: val})
         db.audit(user["username"], f"device.bulk_{body.action}", f"{n} devices", ip=user["ip"], detail={"value": v, "ids": body.ids[:500]})
     return {"changed": n}
@@ -564,11 +566,9 @@ def device_import(body: ImportIn, user: Admin, core: C):
     """Check a CSV file, and write it only when `commit` is set and every row is valid."""
     db = core.db
     text = body.text.lstrip("\ufeff")
-    try:
-        dialect: Any = csv.Sniffer().sniff(text[:4096], delimiters=",;\t")
-    except csv.Error:
-        dialect = csv.excel
-    reader = csv.DictReader(io.StringIO(text), dialect=dialect)
+    # The header row decides the separator. Data rows cannot, because tags may be separated by ; themselves.
+    header = text.lstrip().split("\n", 1)[0]
+    reader = csv.DictReader(io.StringIO(text.lstrip()), delimiter=max(",;\t", key=header.count))
     fields = [(f or "").strip().lower() for f in reader.fieldnames or []]
     missing = [c for c in ("name", "host", "platform") if c not in fields]
     if missing:
