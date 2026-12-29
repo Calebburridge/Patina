@@ -4,7 +4,7 @@ import { FitAddon } from "../vendor/addon-fit.mjs";
 import { SearchAddon } from "../vendor/addon-search.mjs";
 
 let seq = 0;
-const THEME = { background: "#0c1112", foreground: "#dfe7e3", cursor: "#d58a5c", selectionBackground: "#2b5a50", red: "#ff8a7d", green: "#7fd6b3", yellow: "#e8b65a", blue: "#83b4e8", magenta: "#d3a0dc", cyan: "#6fd0ba" };
+const THEME = { background: "#0b1326", foreground: "#e3e9f5", cursor: "#e0854f", selectionBackground: "#2f4a80", red: "#ff8a7d", green: "#7fd6b3", yellow: "#e8b65a", blue: "#83b4e8", magenta: "#d3a0dc", cyan: "#6fd0ba" };
 
 function Session({ s, shown, update }) {
   const box = useRef(), t = useRef({});

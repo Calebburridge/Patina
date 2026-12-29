@@ -21,6 +21,17 @@ until every row is valid.
 
 ## Reading the Overview
 
+The three panels at the top:
+
+- **Are my backups current?** The age of each device's last good backup. Green is recent, yellow is older than 26 hours, and red is
+  older than 7 days. Change both limits under **Settings > Backups and access**. Select a color to list its devices. A device whose
+  latest attempt failed keeps the color of its last good backup, and also counts as failing.
+- **Changes in your organization:** config changes of the last 24 hours, made through Patina or outside it. **See the changes** lists
+  them, and selecting one shows its diff. You can look back 7 or 30 days.
+- **What is failing?** One bar for backups and one for compliance rules. Green devices are fine and red ones are not.
+
+The words used for each device:
+
 - **Current:** the last backup worked and is recent. "Recent" is 26 hours, which you can change in Settings.
 - **Overdue:** the last backup worked, but it is too old. Look at the schedule.
 - **Failing:** the last attempt failed. The older backup is still there.
@@ -62,11 +73,38 @@ backup matches the version you chose.
 **Record session** also keeps the output, encrypted. Passwords typed at a password prompt are never recorded. Copy with
 `Ctrl+Shift+C`, and paste with `Ctrl+Shift+V`.
 
+## Jobs
+
+**New job** on the Jobs page starts a backup, saves a backup schedule, or takes the devices you chose to Push. A push still shows its
+preview first. To restore, open the device and choose a version.
+
 ## Compliance
 
 A rule says that a config must, or must not, contain a line or pattern. It can apply to certain platforms or groups, or be
 checked inside each matching section, such as every `line vty`. If you give a rule a fix, **Push the fix** opens a push for the
 devices that fail, and still asks you to preview and confirm.
+
+### Frameworks
+
+**Frameworks…** on the Compliance page turns on NIST SP 800-53 Rev. 5, PCI DSS v4.0.1, the HIPAA Security Rule, ISO/IEC 27001:2022 or
+CIS Controls v8.1. Patina adds the rules they need and shows pass or fail for each control. Select a control to see its rules and the
+devices that fail. Each framework has its own CSV report. Your own rules can name controls too.
+
+Know the limits:
+
+- Only what a device config shows is checked. Each framework also covers policies, people and buildings. A pass is evidence for an
+  audit, not a certification.
+- Which rule belongs to which control is Patina's reading. Agree it with your auditor.
+- **CIS Benchmarks are not included.** CIS licenses their text. If you have one, add its checks as rules with their numbers.
+- Most added rules are for Cisco IOS and IOS-XE. The Compliance page shows "No device in scope" where a rule does not apply.
+- The added rules are strict. "SNMP uses version 3 only", for example, fails every device that has a community. Edit, limit or
+  delete what does not fit. A deleted rule comes back only when you turn on a framework that needs it.
+
+## Your company's name and logo
+
+An admin sets them under **Settings > Branding**, with a message for the sign-in page. The logo can be PNG, JPEG, WebP or SVG up to
+1 MB, and it sits on navy. For a dark logo, tick **Put the logo on a white background**. The sign-in page is visible to anyone who can
+reach Patina, so keep the message free of secrets.
 
 ## Alerts
 

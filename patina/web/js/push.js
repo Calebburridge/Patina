@@ -5,7 +5,7 @@ const varsIn = (t) => [...new Set([...t.matchAll(/\{\{-?\s*([A-Za-z_]\w*)/g)].ma
 
 export function Push({ query }) {
   const fresh = { target: { device_ids: [], _devices: true }, mode: "config", body: "", vars: {}, sheet: "", title: "", opts: { save: false, use_safety: true, revert_minutes: 5, stop_on_error: true, answer_prompts: false, canary_ids: [], pause_after_canary: true, batch_size: 10, stop_after: 1 } };
-  const [f, set] = useState(() => { let d = fresh; if (!query.rule) try { d = { ...fresh, ...JSON.parse(sessionStorage.getItem(DRAFT) || "{}") }; } catch { /* start clean */ } if (query.ids) d.target = { device_ids: query.ids.split(",").map(Number), _devices: true }; return d; });
+  const [f, set] = useState(() => { let d = fresh; if (!query.rule) try { d = { ...fresh, ...JSON.parse(sessionStorage.getItem(DRAFT) || "{}") }; } catch { /* start clean */ } if (app.target) { d.target = app.target; app.target = null; } if (query.ids) d.target = { device_ids: query.ids.split(",").map(Number), _devices: true }; return d; });
   const [err, setErr] = useState(null), [found, setFound] = useState(null), [saveAs, setSaveAs] = useState(null), tpl = useApi("/templates"), rules = useApi(query.rule ? "/rules" : null), [ask, setAsk] = useConfirm();
   useEffect(() => { sessionStorage.setItem(DRAFT, JSON.stringify(f)); }, [f]);
   useEffect(() => { const r = rules.data?.find((x) => String(x.id) === query.rule); if (r) set((o) => ({ ...o, body: r.fix, mode: "config", title: `Fix: ${r.name}` })); }, [rules.data]);

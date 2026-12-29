@@ -125,3 +125,26 @@ keyring, and refusing to start would push people to weaker workarounds.
 passphrase kept next to its key adds nothing.
 
 **38. A lost key cannot be reset.** Only the recovery file brings it back. *Why:* any other way in would work for a thief too.
+
+## Feedback on the demo (added after 1.0)
+
+**39. Navy and copper are the theme, but status stays green, yellow and red.** Lighter and darker steps of #172749 and #B85D27 are
+used where the exact color would be hard to read, mostly in dark mode. *Why:* text has to pass WCAG AA in both themes.
+
+**40. The backup pie goes by the age of the last good backup.** Devices without one get their own gray slice. *Why:* a failed attempt
+last night does not make yesterday's backup old. Failures are in the bar chart.
+
+**41. "What is failing?" has two bars, one for backups and one for compliance.** *Why:* one combined bar would not say which of the
+two to fix. The number of devices with either problem is below them.
+
+**42. Frameworks are off until chosen.** *Why:* nobody should be told they fail PCI DSS when it does not apply to them.
+
+**43. Control titles are in our own words, and CIS Benchmarks are left out.** *Why:* the ISO, PCI and CIS texts are copyrighted, and the
+Benchmarks are licensed. The PCI numbers were checked against v4.0.1. HIPAA uses the rule in force. The change proposed in January
+2025 was not final in December 2026.
+
+**44. "Password encryption is on" is not matched to PCI DSS 8.3.2.** *Why:* that requirement asks for strong cryptography, and type 7
+can be reversed.
+
+**45. A logo is stored in the database and recognized by its content.** An SVG is served with a policy that blocks scripts. *Why:* the
+logo is public on the sign-in page, and it moves with the backup of the data folder.

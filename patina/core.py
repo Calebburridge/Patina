@@ -77,13 +77,19 @@ class Core:
 
     def _seed(self) -> None:
         from .compliance import STARTER_RULES
+        from .frameworks import link_starter_rules
 
+        if self.db.setting("_seeded") and not self.db.setting("_controls_linked"):
+            link_starter_rules(self)
+            self.db.set_setting("_controls_linked", True)
         if self.db.setting("_seeded"):
             return
         with self.db.tx():
             for r in STARTER_RULES:
                 self.db.insert("rules", **{**r, "platforms": json.dumps(r["platforms"])})
             self.db.insert("schedules", name="Nightly backup", cron="0 2 * * *", target=json.dumps({"all": True}), enabled=1)
+            link_starter_rules(self)
+            self.db.set_setting("_controls_linked", True)
             self.db.set_setting("_seeded", True)
 
     # -- drivers ----------------------------------------------------------------------------
