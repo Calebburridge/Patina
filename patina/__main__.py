@@ -1,0 +1,371 @@
+"""Command line: start, stop, demo, reset and a few maintenance commands."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import getpass
+import ipaddress
+import json
+import logging
+import os
+import secrets
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+import webbrowser
+from pathlib import Path
+
+from . import __version__
+
+
+def default_home() -> Path:
+    if os.environ.get("PATINA_HOME"):
+        return Path(os.environ["PATINA_HOME"])
+    if sys.platform == "win32":
+        return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "Patina"
+    return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "patina"
+
+
+def fail(msg: str) -> int:
+    print(f"Patina: {msg}", file=sys.stderr)
+    return 1
+
+
+def is_loopback(host: str) -> bool:
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return host == "localhost"
+
+
+def port_free(host: str, port: int) -> bool:
+    with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET) as s:
+        if sys.platform != "win32":
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind((host, port))
+            return True
+        except OSError:
+            return False
+
+
+def serve(args, demo: bool = False) -> int:
+    import uvicorn
+
+    from .app import create_app
+    from .core import Core
+    from .vault import VaultError
+
+    home: Path = args.home / ("demo" if demo else "data")
+    tls = bool(args.tls_cert and args.tls_key)
+    if bool(args.tls_cert) != bool(args.tls_key):
+        return fail("give both --tls-cert and --tls-key.")
+    if demo and not is_loopback(args.host):
+        return fail("demo mode only listens on this computer. Leave out --host.")
+    if not is_loopback(args.host) and not tls and not args.insecure_http:
+        return fail("listening beyond this computer needs HTTPS. Add --tls-cert and --tls-key (see docs/USER_GUIDE.md), "
+                    "or --insecure-http if a proxy in front of Patina provides HTTPS.")  # fmt: skip
+    if not port_free(args.host, args.port):
+        return fail(f"port {args.port} is already in use. Is Patina running already? Stop it, or choose another with --port.")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    for noisy in ("asyncssh", "httpx", "httpcore"):
+        logging.getLogger(noisy).setLevel(logging.ERROR)
+    try:
+        core = Core(home, demo)
+    except (VaultError, RuntimeError) as exc:
+        return fail(str(exc))
+
+    code = ""
+    if not is_loopback(args.host) and core.db.val("SELECT COUNT(*) FROM users") == 0:
+        code = secrets.token_hex(4)
+    allowed = {"localhost", "127.0.0.1", "::1", *args.allow_host}
+    if not is_loopback(args.host):
+        allowed |= {args.host, socket.gethostname().lower(), socket.getfqdn().lower()}
+        if args.host in ("0.0.0.0", "::"):
+            allowed |= {i[4][0] for i in socket.getaddrinfo(socket.gethostname(), None)}
+    stop_file = home / "stop"
+    stop_file.unlink(missing_ok=True)
+    sim: subprocess.Popen | None = None
+    if demo:
+        sim = start_sim(args, home)
+        if sim is None:
+            return fail("the simulated devices did not start. See the messages above.")
+        seed_demo(core, args, home)
+
+    shown = "localhost" if is_loopback(args.host) or args.host in ("0.0.0.0", "::") else args.host
+    url = f"{'https' if tls else 'http'}://{shown}:{args.port}"
+
+    async def on_start(app) -> None:
+        print(f"\n  Patina {__version__} is running at {url}")
+        if demo:
+            print(f"  Demo mode: {args.devices} simulated devices. Nothing on your network is contacted.")
+        if code:
+            print(f"  Setup code for the first admin account: {code}")
+        print("  Press Ctrl+C to stop.\n", flush=True)
+        if demo and core.db.val("SELECT COUNT(*) FROM devices WHERE status='never'"):
+            app.state.jobs.backup(core.select({"all": True}), "system", "First backup of the demo network", "scheduled")
+        if not args.no_browser:
+            asyncio.get_running_loop().run_in_executor(None, webbrowser.open, url)
+
+        async def watch() -> None:
+            while not stop_file.exists():
+                await asyncio.sleep(0.5)
+            stop_file.unlink(missing_ok=True)
+            server.should_exit = True
+
+        app.state.watch = asyncio.ensure_future(watch())
+
+    app = create_app(core, setup_code=code, allowed_hosts=allowed, on_start=on_start)
+    config = uvicorn.Config(app, host=args.host, port=args.port, log_level="warning", access_log=False, ssl_certfile=args.tls_cert,
+                            ssl_keyfile=args.tls_key, ws_ping_interval=20, timeout_graceful_shutdown=5, server_header=False,
+                            ws_max_size=2**20)  # fmt: skip
+    server = uvicorn.Server(config)
+    pid = home / "patina.pid"
+    pid.write_text(str(os.getpid()), encoding="ascii")
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        pid.unlink(missing_ok=True)
+        if sim:
+            stop_sim(sim)
+        print("Patina has stopped.")
+    return 0 if server.started else 1
+
+
+# -- demo ------------------------------------------------------------------------------------------
+
+CONTROL = 22990
+
+
+def start_sim(args, home: Path) -> subprocess.Popen | None:
+    if not port_free("127.0.0.1", CONTROL):
+        print(f"Port {CONTROL} is in use. Another demo may be running.", file=sys.stderr)
+        return None
+    cmd = [sys.executable, "-m", "patina_sim", "--count", str(args.devices), "--state", str(home / "simulator.json"), "--control", str(CONTROL),
+           "--syslog", "127.0.0.1:5514", "--parent", str(os.getpid())]  # fmt: skip
+    flags = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, creationflags=flags, start_new_session=sys.platform != "win32",  # noqa: S603
+                         cwd=Path(__file__).parent.parent)  # fmt: skip
+    for _ in range(300):
+        if p.poll() is not None:
+            return None
+        if not port_free("127.0.0.1", CONTROL):
+            return p
+        time.sleep(0.1)
+    p.kill()
+    return None
+
+
+def stop_sim(p: subprocess.Popen) -> None:
+    try:
+        if p.stdin:
+            p.stdin.close()
+        p.wait(8)
+    except (subprocess.TimeoutExpired, OSError):
+        p.kill()
+
+
+def seed_demo(core, args, home: Path) -> None:
+    """Fill the inventory with the simulated devices the first time, through the same tables as real ones."""
+    from patina_sim import fleet
+
+    db = core.db
+    rows = fleet.inventory(fleet.build(args.devices))
+    with db.tx():
+        have = {r["name"] for r in db.all("SELECT name FROM devices")}
+        first = not db.setting("_demo")
+        if first:
+            cid = db.insert("credentials", name="Simulator login", username="netops", password=core.vault.seal(b"sim-pass", "cred:password"),
+                            enable=core.vault.seal(b"sim-enable", "cred:enable"), updated_at=time.time())  # fmt: skip
+            db.set_setting("default_credential_id", cid)
+            db.set_setting("syslog_enabled", True)
+            db.set_setting("syslog_delay", 3)
+            db.insert("templates", name="Add an NTP server (Cisco)", description="Uses a variable you fill in for this push.", platform="cisco_ios",
+                      mode="config", body="ntp server {{ ntp_server }}\n", updated_at=time.time())  # fmt: skip
+            db.insert("templates", name="Set the SNMP location (Cisco)", description="Uses each device's own site.", platform="cisco_ios",
+                      mode="config", body="snmp-server location {{ site }}\n", updated_at=time.time())  # fmt: skip
+            db.insert("templates", name="Show version", description="Read-only. Works on most platforms.", platform="", mode="exec",
+                      body="show version\n", updated_at=time.time())  # fmt: skip
+            db.set_setting("_demo", True)
+        for r in rows:
+            if r["name"] in have or not (first or args.devices > len(have)):
+                continue
+            gid = db.val("SELECT id FROM groups WHERE name=?", r["group"]) or db.insert("groups", name=r["group"])
+            did = db.insert("devices", name=r["name"], host=r["host"], port=r["port"], protocol=r["protocol"], platform=r["platform"], group_id=gid,
+                            site=r["site"], allow_legacy=int(r["allow_legacy"]), allow_telnet=int(r["allow_telnet"]), created_at=time.time())  # fmt: skip
+            if r["tags"]:
+                db.insert("device_tags", device_id=did, tag=r["tags"])
+
+
+def sim_command(args) -> int:
+    req = {"cmd": args.action, "name": args.name, "fault": args.value, "text": args.value or ""}
+    try:
+        with socket.create_connection(("127.0.0.1", CONTROL), 5) as s:
+            s.sendall(json.dumps(req).encode() + b"\n")
+            data = b""
+            while not data.endswith(b"\n"):
+                part = s.recv(65536)
+                if not part:
+                    break
+                data += part
+        answer = json.loads(data)
+    except (OSError, ValueError):
+        return fail("the demo is not running. Start it with the demo command first.")
+    if not answer["ok"]:
+        return fail(answer["error"])
+    if args.action == "list":
+        for d in answer["devices"]:
+            print(f"{d['name']:<18}{d['platform']:<16}{d['host']}:{d['ssh']:<8}{d['fault'] or 'healthy'}")
+        print("\nFaults you can switch on:")
+        for k, v in answer["faults"].items():
+            print(f"  {k:<16}{v}")
+    else:
+        print(answer["message"])
+    return 0
+
+
+# -- maintenance -----------------------------------------------------------------------------------
+
+
+def stop(args) -> int:
+    found = False
+    for name in ("data", "demo"):
+        home = args.home / name
+        pid = home / "patina.pid"
+        if not pid.exists():
+            continue
+        found = True
+        (home / "stop").touch()
+        for _ in range(300):
+            if not pid.exists():
+                print(f"Stopped ({name}).")
+                break
+            time.sleep(0.1)
+        else:
+            (home / "stop").unlink(missing_ok=True)
+            pid.unlink(missing_ok=True)
+            print(f"No running Patina answered for {name}. Removed its leftover pid file.")
+    if not found:
+        print("Patina is not running.")
+    return 0
+
+
+def reset(args) -> int:
+    home = args.home / ("data" if args.real else "demo")
+    if (home / "patina.pid").exists():
+        return fail("stop Patina first.")
+    if not home.exists():
+        print(f"Nothing to reset. {home} does not exist.")
+        return 0
+    if args.real and not args.yes:
+        print(f"This permanently deletes every device, credential, config version and audit entry in {home}.")
+        if input("Type DELETE to continue: ").strip() != "DELETE":
+            print("Nothing was deleted.")
+            return 1
+    shutil.rmtree(home)
+    print(f"Deleted {home}.")
+    return 0
+
+
+def reset_password(args) -> int:
+    from .core import Core
+    from .vault import hash_password
+
+    if not (args.home / "data" / "patina.db").exists():
+        return fail(f"no database in {args.home / 'data'}.")
+    core = Core(args.home / "data")
+    row = core.db.one("SELECT id FROM users WHERE username=?", args.username)
+    if not row:
+        return fail(f"no user named {args.username}.")
+    pw = getpass.getpass("New password (12 characters or more): ")
+    if len(pw) < 12:
+        return fail("the password is too short.")
+    if pw != getpass.getpass("Again: "):
+        return fail("the two passwords differ.")
+    core.db.update("users", row["id"], pw_hash=hash_password(pw), disabled=0)
+    core.db.run("DELETE FROM sessions WHERE user_id=?", row["id"])
+    core.db.audit("command line", "user.password", args.username)
+    print("Password changed.")
+    return 0
+
+
+def gen_cert(args) -> int:
+    """A self-signed certificate for trying HTTPS. Use one from your own CA for real use."""
+    import datetime as dt
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    from .vault import restrict
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, args.names[0])])
+    alt: list[x509.GeneralName] = []
+    for n in args.names:
+        try:
+            alt.append(x509.IPAddress(ipaddress.ip_address(n)))
+        except ValueError:
+            alt.append(x509.DNSName(n))
+    now = dt.datetime.now(dt.UTC)
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key()).serial_number(x509.random_serial_number())
+            .not_valid_before(now - dt.timedelta(days=1)).not_valid_after(now + dt.timedelta(days=397))
+            .add_extension(x509.SubjectAlternativeName(alt), False).sign(key, hashes.SHA256()))  # fmt: skip
+    args.home.mkdir(parents=True, exist_ok=True)
+    c, k = args.home / "tls-cert.pem", args.home / "tls-key.pem"
+    c.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    k.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+    restrict(k)
+    print(f"Certificate: {c}\nPrivate key: {k}\n\nStart Patina with:\n  start --host 0.0.0.0 --tls-cert \"{c}\" --tls-key \"{k}\"")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="patina", description="Patina: a multi-vendor network configuration manager")
+    p.add_argument("--home", type=Path, default=default_home(), help="folder for Patina's data (default: %(default)s)")
+    p.add_argument("--version", action="version", version=__version__)
+    sub = p.add_subparsers(dest="cmd", required=True, metavar="command")
+
+    def server_args(s):
+        s.add_argument("--host", default="127.0.0.1", help="address to listen on (default: this computer only)")
+        s.add_argument("--port", type=int, default=8420)
+        s.add_argument("--no-browser", action="store_true", help="do not open a browser")
+        s.add_argument("--tls-cert")
+        s.add_argument("--tls-key")
+        s.add_argument("--insecure-http", action="store_true", help="allow plain HTTP beyond this computer, behind your own HTTPS proxy")
+        s.add_argument("--allow-host", action="append", default=[], help="another host name Patina may be reached by")
+
+    server_args(sub.add_parser("start", help="start Patina"))
+    s = sub.add_parser("demo", help="start Patina with simulated devices")
+    server_args(s)
+    s.add_argument("--devices", type=int, default=22, help="how many simulated devices (default: 22)")
+    sub.add_parser("stop", help="stop a running Patina")
+    s = sub.add_parser("reset", help="delete the demo's data")
+    s.add_argument("--real", action="store_true", help="delete the real data instead of the demo's")
+    s.add_argument("--yes", action="store_true", help="do not ask")
+    s = sub.add_parser("reset-password", help="set a new password for a user")
+    s.add_argument("username")
+    s = sub.add_parser("gen-cert", help="make a self-signed HTTPS certificate")
+    s.add_argument("names", nargs="+", help="host names and addresses it should cover")
+    s = sub.add_parser("sim", help="control the demo's simulated devices")
+    s.add_argument("action", choices=["list", "fault", "clear", "change"])
+    s.add_argument("name", nargs="?", default="", help="device name, or 'all'")
+    s.add_argument("value", nargs="?", default="", help="fault name, or the new description")
+    args = p.parse_args(argv)
+    if args.cmd == "demo" and not 1 <= args.devices <= 2000:
+        return fail("choose from 1 to 2000 devices.")
+    run = {"start": serve, "demo": lambda a: serve(a, True), "stop": stop, "reset": reset, "reset-password": reset_password, "gen-cert": gen_cert,
+           "sim": sim_command}  # fmt: skip
+    return run[args.cmd](args)
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+    sys.exit(main())
