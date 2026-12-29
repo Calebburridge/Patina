@@ -6,7 +6,8 @@ The UI is Preact + htm, shipped as plain files with no build step.
 ## Commands
 
 - Run the demo: `patina.cmd demo` (Windows) or `./patina.sh demo` (Linux/WSL)
-- Tests: `python -m pytest -n 8`. Add `-m scale` for the 500-device test and `-m ui` for browser tests
+- Tests: `python -m pytest -n 8`. Use `-m scale` for the 500-device and kill tests, and `-m ui` for browser tests
+  (`PATINA_BROWSER=msedge` uses Edge). See docs/ARCHITECTURE.md for setting up a development environment
 - Lint: `ruff check .`
 
 ## Rules
@@ -16,7 +17,7 @@ The UI is Preact + htm, shipped as plain files with no build step.
 - Platform differences belong in `patina/drivers/*.yaml`, not in Python.
 - A capture that is not proven complete is a failure. Never store it, never soften that check.
 - Never report a push as successful without parsing the output for errors and logging in again.
-- Whatever will be sent to a device must be shown in the preview first, exactly.
+- Whatever will be sent to a device must be shown in the preview first, exactly. If `ops.py` sends a new command, `ops.framing` has to list it.
 - Secrets go through `vault.py`. Mask configs with `Masker` before they leave the API, unless an operator
   asks to reveal them, which is audited.
 - User-supplied regexes always run with a timeout (`regex` module, `RE_TIMEOUT`).

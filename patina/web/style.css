@@ -67,7 +67,7 @@ code, pre, .mono { font-family: var(--mono); font-size: 12.5px; font-variant-lig
 button, .btn { font: 600 13px/1 var(--ui); height: 31px; padding: 0 12px; border-radius: var(--r); border: 1px solid var(--line2); background: var(--panel); color: var(--ink); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
 button:hover:not(:disabled), .btn:hover { background: var(--raise); border-color: var(--ink3); text-decoration: none; }
 button:disabled { opacity: .5; cursor: not-allowed; }
-button.pri { background: var(--verd); border-color: var(--verd); color: var(--on); } button.pri:hover:not(:disabled) { background: var(--verd); filter: brightness(1.1); }
+button.pri, a.btn.pri { background: var(--verd); border-color: var(--verd); color: var(--on); } button.pri:hover:not(:disabled), a.btn.pri:hover { background: var(--verd); filter: brightness(1.1); }
 button.hot { background: var(--copper); border-color: var(--copper); color: var(--on); } button.hot:hover:not(:disabled) { background: var(--copper); filter: brightness(1.08); }
 button.danger { color: var(--bad-ink); border-color: var(--bad); }
 button.link { border: 0; background: none; color: var(--verd-ink); padding: 0; height: auto; font-weight: 600; } button.link:hover { text-decoration: underline; background: none; }

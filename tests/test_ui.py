@@ -336,6 +336,10 @@ async def test_import_users_alerts_and_roles(make_app, browser):
     await p.click("Apply")
     await p.p.locator("td .tag", has_text="branch").first.wait_for()
     await p.shot("devices")
+    await p.click("Download configs")
+    async with p.p.expect_download() as dl:
+        await p.p.get_by_role("link", name="Download", exact=True).click()
+    assert (await dl.value).suggested_filename.endswith("-masked.zip")
     await p.p.get_by_label("Select br1").check()
     await p.click("Delete")
     await p.click("Delete", scope=p.dialog)

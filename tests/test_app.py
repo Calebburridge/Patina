@@ -777,3 +777,20 @@ async def test_an_internal_error_during_a_push_is_never_called_harmless(make_app
     monkeypatch.setattr(ops, "apply_change", boom)
     jd = (await a.push(list(a.ids), "ntp server 10.9.9.9"))["devices"][0]
     assert jd["status"] == "unknown" and "Check this device" in jd["message"]
+
+
+async def test_every_config_can_be_taken_out_at_once(make_app):
+    import io
+    import zipfile
+
+    a = await make_app("ios", "junos")
+    await a.backup()
+    viewer = await a.user("viewer")
+    assert (await viewer.get("/export/configs.zip?reveal=true")).status_code == 403
+    masked = zipfile.ZipFile(io.BytesIO((await viewer.get("/export/configs.zip")).content))
+    full = zipfile.ZipFile(io.BytesIO((await a.admin.get("/export/configs.zip?reveal=true")).content))
+    assert len(masked.namelist()) == len(full.namelist()) == 2
+    for f in full.namelist():
+        assert "<secret:" in masked.read(f).decode() and "<secret:" not in full.read(f).decode()
+    log = (await a.admin.get("/audit?action=secrets")).json()["items"]
+    assert "all 2 current configs" in log[0]["target"]

@@ -795,6 +795,24 @@ def config_get(cid: int, user: Viewer, core: C, reveal: bool = False):
     return {**{k: v for k, v in c.items() if k != "body"}, "text": text, "masked": not reveal, "is_baseline": c["baseline_id"] == cid}
 
 
+@router.get("/export/configs.zip")
+def configs_zip(user: Viewer, core: C, reveal: bool = False):
+    """The current running config of every device, one text file each."""
+    import zipfile
+
+    rows = core.db.all("""SELECT d.id, d.name, d.running_id, g.name group_name FROM devices d LEFT JOIN groups g ON g.id=d.group_id
+        WHERE d.running_id IS NOT NULL ORDER BY d.name""")
+    reveal_check(core, user, reveal, f"all {len(rows)} current configs (download)", None)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for r in rows:
+            folder, name = (re.sub(r"[^\w.-]+", "_", x or "").strip(".") for x in (r["group_name"] or "No group", r["name"]))
+            z.writestr(f"{folder}/{name}-{r['id']}.txt", core.raw(r["running_id"]) if reveal else core.masked(r["running_id"]))
+    stamp = time.strftime("%Y%m%d-%H%M")
+    return Response(buf.getvalue(), media_type="application/zip", headers={
+        "Content-Disposition": f'attachment; filename="patina-configs-{stamp}{"" if reveal else "-masked"}.zip"'})  # fmt: skip
+
+
 @router.get("/configs/{cid}/download")
 def config_download(cid: int, user: Viewer, core: C, reveal: bool = False):
     c = get_config(core, cid)

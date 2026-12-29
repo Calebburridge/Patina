@@ -1,1 +1,99 @@
 # Verification
+
+Three passes were made before version 1.0, in December 2026. Each lists what ran, what broke, what was fixed and what is
+still open.
+
+**What this does not prove:** nothing here has touched a real network device. Every result is against `patina_sim`, which was
+written from public documentation. Expect real devices to show prompts, messages and timing it does not know.
+
+| | Result |
+|---|---|
+| Device, application and documentation tests | 245 passed |
+| Browser tests, in Edge on Windows | 17 passed |
+| 500 devices, and killing the program | 4 passed |
+| Known vulnerabilities in the locked dependencies (`pip-audit`) | None |
+| CI on Windows and Linux, with Python 3.12 and 3.14 | See the checks on the pull request |
+
+## Pass 1: does it work?
+
+**Ran.** The full test set, then the running application in a real browser. One test goes from the first start to the first
+backup. Another uses every must-have feature with all 11 simulated device types loaded. A third repeats the cycle on each type
+by itself: back up, preview, push, look at the change, restore, and open a terminal. Roles, CSV import, alerts, narrow windows
+and both themes have their own tests. Screenshots of every page were taken and looked at.
+
+**Found and fixed.**
+
+| Problem | Fix |
+|---|---|
+| The preview left out commands that Patina adds itself: entering config mode, the safety timer, commit, confirmation, save | They are all listed now, and a test on every platform compares the list with what was sent |
+| Leaving config mode was missing from the audit log | Recorded |
+| On a slow link, the audit log could cut short a command typed quickly in the terminal | Patina waits for the echo before it reads the line |
+| The config view drew a stray column, and changed words were not highlighted in some diffs | Fixed |
+| A dialog opened from the keyboard ignored an immediate Escape | Fixed |
+| After a push, the form still held the old canary choice | The form is cleared once a push is sent |
+| The Overview said failing devices had been "backed up in the last 26 h" | Reworded |
+| The preview said a Junos change would be lost on reload | It says that Junos keeps a commit |
+| CSV import guessed the separator from the data | The header row decides |
+
+## Pass 2: can I break it?
+
+**Ran.** All 17 simulator faults, among them rejected logins, hung devices, sessions dropped half way, truncated and empty
+output, a pager that will not turn off, a changed host key, failed saves and commits, and a change that locks out management.
+A test fails if a fault is ever left without a test. The real program was killed during a backup and during a push. Bad input,
+every route without a login and with too low a role, requests from other sites, secrets in logs, responses and files, and jobs
+running at the same time were tested too. The code was then read through as if someone else had written it.
+
+**500 devices**, on a Windows 11 workstation with the devices simulated on the same machine:
+
+| Measure | Result |
+|---|---|
+| First backup of all 500 | 14.6 s |
+| Second backup with 10 devices hung: the 490 healthy ones were done after | 15.8 s |
+| Slowest page while that ran | 0.51 s |
+| Search in all 500 configs, plain text | 0.88 s |
+| Search with a regular expression, once configs are in memory | 0.08 s |
+| Push to 138 devices in batches of 50 | 18.5 s |
+
+Simulated devices answer much faster than real ones, so these numbers show that Patina itself is not the bottleneck. They do
+not predict how long a real network takes.
+
+**Found and fixed.**
+
+| Problem | Fix |
+|---|---|
+| **A device error that quoted a rejected line could show the secret in it**, in the result and the audit log | Messages are checked against the secrets in the lines that were sent |
+| **An internal error during a push was reported as Failed**, although lines may have been active | It is Unknown, and says to check the device |
+| The run request accepted different options from the ones previewed | Only "save to startup" can still be chosen |
+| The safety net could change between preview and push without notice | The device is skipped |
+| Behind an HTTPS proxy, the first visitor could create the admin account | The setup code is required there too |
+| Steady syslog messages could put off a triggered backup forever | The timer starts at the first message |
+| A bulk edit with a bad group number caused a server error | It is refused with a message |
+| Two simulator faults had no test | Added |
+| Closing a tab with a terminal in it wrote a traceback to the log | Fixed |
+
+## Pass 3: would a stranger succeed?
+
+**Ran.** On every push, GitHub Actions clones this repository from GitHub on a clean Windows machine and a clean Ubuntu machine,
+and follows the README: start the demo, create the admin, wait for the first backup of 22 devices, stop, reset, uninstall, and
+check that nothing is left behind.
+
+**Compared with the [research table](RESEARCH.md)** as someone used to SolarWinds NCM would.
+
+| Gap | Outcome |
+|---|---|
+| No way to take all configs out at once, which matters with an encrypted database | Added: **Download configs** on the Devices page |
+| Changes cannot be scheduled for a maintenance window | Not in 1.0 |
+| No approval by a second person, SSO or MFA | Not in 1.0 |
+| No ready-made CIS, PCI or STIG packs | Not in 1.0. Eight starter rules are included |
+| No firmware upgrades, SNMP inventory or end-of-life data | Not in 1.0 |
+
+## Still open
+
+- No test on real hardware, for any platform.
+- The README was followed on an Ubuntu runner, not inside WSL. The steps are the same, but WSL itself was not proven.
+- Restores that undo differences can put dependent lines in the wrong order on complex configs. Patina shows them first, and
+  reports a restore that did not match.
+- The timed revert on IOS varies between releases, according to user reports.
+- Email was tested against a local test server, not a real mail provider.
+- One Patina uses one database. There is no high availability.
+- The interface was tested in Edge and Chromium only.
