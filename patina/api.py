@@ -10,7 +10,7 @@ import sqlite3
 import time
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response, WebSocket
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field, field_validator
 
@@ -1697,7 +1697,7 @@ async def terminal_ws(ws: WebSocket, did: int):
     await terminal.bridge(ws, core, did, user, client_ip(ws))
     try:
         await ws.close()
-    except RuntimeError:
+    except (RuntimeError, WebSocketDisconnect):  # The browser left first.
         pass
 
 

@@ -190,3 +190,11 @@ async def make_app(lab_factory, tmp_path):
             await c.aclose()
         a.server.should_exit = True
         await asyncio.wait_for(a.task, 40)
+
+
+def pytest_terminal_summary(terminalreporter):
+    """On GitHub, show each failure on the run's summary page, where it can be read without signing in."""
+    if os.environ.get("GITHUB_ACTIONS"):
+        for r in [*terminalreporter.stats.get("failed", []), *terminalreporter.stats.get("error", [])]:
+            text = str(r.longrepr)[-3500:].replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+            terminalreporter.write_line(f"::error title={r.nodeid.replace(',', ' ').replace(':', '.')}::{text}")

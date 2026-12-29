@@ -80,7 +80,7 @@ def serve(args, demo: bool = False) -> int:
         return fail(str(exc))
 
     code = ""
-    if not is_loopback(args.host) and core.db.val("SELECT COUNT(*) FROM users") == 0:
+    if (not is_loopback(args.host) or args.allow_host) and core.db.val("SELECT COUNT(*) FROM users") == 0:
         code = secrets.token_hex(4)
     allowed = {"localhost", "127.0.0.1", "::1", *args.allow_host}
     if not is_loopback(args.host):

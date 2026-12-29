@@ -503,3 +503,39 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
+
+## Python packages
+
+Installed from PyPI by the start script, not shipped in this repository. Versions are pinned in `requirements.txt`.
+
+| Package | Version | License |
+|---|---|---|
+| annotated-doc | 0.0.7 | MIT |
+| annotated-types | 0.8.0 | MIT |
+| anyio | 4.16.0 | MIT |
+| asyncssh | 2.25.0 | EPL-2.0 OR GPL-2.0-or-later |
+| certifi | 2026.11.20 | MPL-2.0 |
+| cffi | 2.1.1 | MIT-0 |
+| click | 8.5.1 | BSD-3-Clause |
+| cryptography | 51.0.1 | Apache-2.0 OR BSD-3-Clause |
+| fastapi | 0.168.3 | MIT |
+| h11 | 0.16.0 | MIT |
+| httpcore | 1.0.9 | BSD-3-Clause |
+| httpx | 0.29.0 | BSD-3-Clause |
+| idna | 3.22 | BSD-3-Clause |
+| jinja2 | 3.1.6 | BSD-3-Clause |
+| markupsafe | 3.0.4 | BSD-3-Clause |
+| opentelemetry-api | 1.46.2 | Apache-2.0 |
+| pycparser | 3.12 | BSD-3-Clause |
+| pydantic | 2.14.4 | MIT |
+| pydantic-core | 2.50.5 | MIT |
+| pyyaml | 6.0.5 | MIT |
+| regex | 2026.12.19 | Apache-2.0 AND CNRI-Python |
+| starlette | 1.11.2 | BSD-3-Clause |
+| typing-extensions | 4.16.0 | PSF-2.0 |
+| typing-inspection | 0.4.5 | MIT |
+| uvicorn | 0.58.0 | BSD-3-Clause |
+| websockets | 17.4 | BSD-3-Clause |
+
+AsyncSSH is offered under EPL-2.0 or GPL-2.0-or-later. Patina uses it unmodified under EPL-2.0. Its source is at
+https://github.com/ronf/asyncssh.

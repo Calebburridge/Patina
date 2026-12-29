@@ -147,8 +147,9 @@ def framing(d: Driver, running: str, spec: ChangeSpec) -> dict:
 
     login = text([d.enable, *d.paging.get("disable", [])])
     save = text([d.data.get("save")])
+    reads = [*d.commands["running"], *d.commands.get("startup", [])]
     if spec.mode == "exec":
-        return {"login": login, "before": [], "after": [], "confirm": [], "save": save, "on_reject": []}
+        return {"login": login, "before": [], "after": [], "confirm": [], "save": save, "on_reject": [], "reads": reads}
     active = spec.use_safety and safety_status(d, running, spec.mode)["active"]
     sf: dict = d.safety if active else {}
     enter, leave = d.config_mode["enter"], d.config_mode["exit"]
@@ -159,7 +160,7 @@ def framing(d: Driver, running: str, spec: ChangeSpec) -> dict:
     confirm = [enter, *sf["confirm_config"], leave] if sf.get("confirm_config") else sf.get("confirm", [])
     on_reject = [*sf["abort_config"], leave] if sf.get("abort_config") else [leave, *sf.get("abort", [])]
     return {"login": login, "before": text(before), "after": text(after), "confirm": text(confirm), "save": save,
-            "on_reject": text(on_reject)}  # fmt: skip
+            "on_reject": text(on_reject), "reads": reads}  # fmt: skip
 
 
 class _Change:

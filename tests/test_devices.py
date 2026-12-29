@@ -307,3 +307,35 @@ async def test_expired_timer_is_not_reported_as_success(lab_factory, monkeypatch
         lab.one.fault = "cutoff"
         _, res = await change(lab, lab.one, GOOD[kind][0])
         assert res.status in ("unknown", "reverted"), (kind, res.status, res.message)
+
+
+@pytest.mark.parametrize("kind", ["junos", "os10"])
+async def test_a_failed_commit_leaves_the_device_as_it_was(lab_factory, kind):
+    lab = await lab_factory(kind)
+    lab.one.fault = "commit_fail"
+    before, res = await change(lab, lab.one, GOOD[kind][0])
+    assert res.status in ("failed", "reverted") and "ommit" in res.message, res
+    lab.one.fault = None
+    after = await backup(lab, lab.one)
+    drv = lab.driver(lab.one)
+    assert textproc.normalize(drv, after.running) == textproc.normalize(drv, before.running)
+
+
+@pytest.mark.parametrize("kind", ["ios", "nxos", "asa", "aoscx", "aoss", "os9"])
+async def test_a_rejected_enable_password_is_named(lab_factory, kind):
+    lab = await lab_factory(kind, **({"priv15": False} if kind == "ios" else {}))
+    lab.one.fault = "enable_fail"
+    if kind in ("nxos", "aoscx"):  # These log straight in to privileged mode, so enable is never asked for.
+        await backup(lab, lab.one)
+        return
+    with pytest.raises(AuthError, match="enable password was rejected"):
+        await backup(lab, lab.one)
+
+
+def test_every_simulated_fault_is_used_by_a_test():
+    from pathlib import Path
+
+    from patina_sim.device import FAULTS
+
+    text = "".join(p.read_text(encoding="utf-8") for p in Path(__file__).parent.glob("test_*.py"))
+    assert [f for f in FAULTS if f'"{f}"' not in text] == []
