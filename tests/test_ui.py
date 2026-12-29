@@ -649,10 +649,16 @@ async def test_reconnect_with_ctrl_r(make_app, browser):
     assert sessions() == 2
     await wait("Press Ctrl+R to reconnect")  # What was on screen is still there.
 
-    # A closed tab comes back too.
-    await p.click("Close " + ios)
-    await p.see("No open sessions")
-    await p.p.keyboard.press("Control+r")
+    # A closed tab comes back too, even if the key is pressed the moment the tab is gone.
+    await p.p.evaluate("""() => new Promise((done) => {
+        new MutationObserver((_, o) => {
+            if (document.querySelector('.ttabs [role=tab]')) return;
+            o.disconnect();
+            document.body.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyR', key: 'r', ctrlKey: true, bubbles: true, cancelable: true }));
+            done();
+        }).observe(document.querySelector('.term'), { childList: true, subtree: true });
+        document.querySelector('.ttabs [aria-label^=Close]').click();
+    })""")
     await p.until("() => document.querySelector('.ttabs .st.ok')")
     assert sessions() == 3
     assert not p.problems, p.problems

@@ -64,7 +64,8 @@ export function Terminals({ shown, open }) {
   useEffect(() => { const f = (e) => { if (live) e.preventDefault(); }; addEventListener("beforeunload", f); return () => removeEventListener("beforeunload", f); }, [live]);
   const s = list.find((x) => x.key === cur), i = s?.info;
   // Ctrl+R reconnects. In an open session it goes to the device, where it redraws the line or searches the history.
-  useEffect(() => {
+  // A layout effect, so that it knows about a tab closed a moment ago as soon as the screen does.
+  useLayoutEffect(() => {
     const f = (e) => {
       if (!shown || !e.ctrlKey || e.shiftKey || e.altKey || e.code !== "KeyR" || document.querySelector(".veil")) return;
       if (s ? s.state === "open" : !last) return;
