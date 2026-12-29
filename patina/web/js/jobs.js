@@ -1,11 +1,30 @@
-import { html, api, act, go, can, useApi, useState, useEffect, Load, Status, Time, Empty, Btn, Select, Diff, Seg, plural, Loading } from "./lib.js";
+import { html, app, FormModal, Field, Input, TargetPicker, toast, api, act, go, can, useApi, useState, useEffect, Load, Status, Time, Empty, Btn, Select, Diff, Seg, plural, Loading } from "./lib.js";
+import { PRESET } from "./settings.js";
 
 const TYPE = { backup: "Backup", push: "Push", restore: "Restore" };
 const took = (a, b) => { const s = (b || Date.now() / 1000) - a; return !a ? "" : s < 90 ? `${s.toFixed(s < 10 ? 1 : 0)} s` : `${Math.round(s / 60)} min`; };
 
+function NewJob({ onClose }) {
+  const [kind, setKind] = useState("backup"), [target, setTarget] = useState({ device_ids: [], _devices: true }), [n, setN] = useState(0), [f, set] = useState({ name: "", cron: PRESET[0][0] });
+  const start = async () => {
+    const { _devices, ...t } = target;
+    if (!n) throw new Error("Choose at least one device.");
+    if (kind === "backup") go(`/jobs/${(await api("/backup", t)).job_id}`);
+    else if (kind === "schedule") { await api("/schedules", { ...f, target: t, enabled: true }); toast("Schedule saved"); go("/schedules"); }
+    else { app.target = target; go("/push"); }
+    onClose();
+  };
+  return html`<${FormModal} title="New job" size="lg" onClose=${onClose} save=${start} ok=${{ backup: n ? `Back up ${plural(n, "device")}` : "Back up", schedule: "Save schedule", push: "Continue to Push" }[kind]}>
+    <${Seg} label="What to do" value=${kind} onChange=${setKind} options=${[["backup", "Back up now"], ["schedule", "Back up on a schedule"], ["push", "Push commands or config"]]} />
+    ${kind === "schedule" && html`<div class="form"><${Field} label="Name"><${Input} value=${f.name} onInput=${(v) => set({ ...f, name: v })} required /><//><${Field} label="When" hint="Schedules has custom times."><${Select} value=${f.cron} onChange=${(v) => set({ ...f, cron: v })} options=${PRESET} /><//></div>`}
+    ${kind === "push" && html`<p class="sub">Next you write the commands, then see exactly what each device gets. Nothing is sent before you confirm.</p>`}
+    <h3>Devices</h3><${TargetPicker} value=${target} onChange=${setTarget} onCount=${(r) => setN(r.count)} />
+    <p class="hint">To restore an older config, open the device, choose the version and select Restore.</p><//>`;
+}
+
 export function Jobs() {
-  const [type, setType] = useState(""), [off, setOff] = useState(0), q = useApi(`/jobs?type=${type}&offset=${off}`, { every: 3000 });
-  return html`<div class="page"><div class="page-head"><h1>Jobs</h1><${Seg} label="Type" value=${type} onChange=${(v) => { setType(v); setOff(0); }} options=${[["", "All"], ["backup", "Backups"], ["push", "Pushes"], ["restore", "Restores"]]} /></div><${Load} q=${q}>${(d) => html`<div class="panel scroll">${d.items.length ? html`<table><thead><tr><th>Result</th><th>Job</th><th>Type</th><th>Devices</th><th>Started by</th><th>When</th><th>Took</th></tr></thead><tbody>${d.items.map((j) => html`<tr key=${j.id} class="hit"><td><${Status} s=${j.status} job /></td><td><a href=${`#/jobs/${j.id}`}><b>${j.title}</b></a>${j.message && html`<div class="small sub">${j.message}</div>`}</td><td>${TYPE[j.type]}</td><td>${j.ok} of ${j.total} OK${j.bad > 0 && html`, <b>${j.bad} not</b>`}</td><td>${j.created_by}</td><td><${Time} ts=${j.created_at} /></td><td>${took(j.started_at, j.finished_at)}</td></tr>`)}</tbody></table>` : html`<${Empty} title="No jobs yet"><p>Backups, pushes and restores show up here.</p><//>`}</div>${d.total > 50 && html`<div class="row"><button disabled=${!off} onClick=${() => setOff(off - 50)}>Newer</button><button disabled=${off + 50 >= d.total} onClick=${() => setOff(off + 50)}>Older</button><span class="sub">${off + 1} to ${Math.min(off + 50, d.total)} of ${d.total}</span></div>`}`}<//></div>`;
+  const [add, setAdd] = useState(false), [type, setType] = useState(""), [off, setOff] = useState(0), q = useApi(`/jobs?type=${type}&offset=${off}`, { every: 3000 });
+  return html`<div class="page"><div class="page-head"><h1>Jobs</h1><${Seg} label="Type" value=${type} onChange=${(v) => { setType(v); setOff(0); }} options=${[["", "All"], ["backup", "Backups"], ["push", "Pushes"], ["restore", "Restores"]]} /><div class="right">${can("operator") && html`<button class="pri" onClick=${() => setAdd(true)}>New job</button>`}</div></div>${add && html`<${NewJob} onClose=${() => setAdd(false)} />`}<${Load} q=${q}>${(d) => html`<div class="panel scroll">${d.items.length ? html`<table><thead><tr><th>Result</th><th>Job</th><th>Type</th><th>Devices</th><th>Started by</th><th>When</th><th>Took</th></tr></thead><tbody>${d.items.map((j) => html`<tr key=${j.id} class="hit"><td><${Status} s=${j.status} job /></td><td><a href=${`#/jobs/${j.id}`}><b>${j.title}</b></a>${j.message && html`<div class="small sub">${j.message}</div>`}</td><td>${TYPE[j.type]}</td><td>${j.ok} of ${j.total} OK${j.bad > 0 && html`, <b>${j.bad} not</b>`}</td><td>${j.created_by}</td><td><${Time} ts=${j.created_at} /></td><td>${took(j.started_at, j.finished_at)}</td></tr>`)}</tbody></table>` : html`<${Empty} title="No jobs yet"><p>Backups, pushes and restores show up here.</p><//>`}</div>${d.total > 50 && html`<div class="row"><button disabled=${!off} onClick=${() => setOff(off - 50)}>Newer</button><button disabled=${off + 50 >= d.total} onClick=${() => setOff(off + 50)}>Older</button><span class="sub">${off + 1} to ${Math.min(off + 50, d.total)} of ${d.total}</span></div>`}`}<//></div>`;
 }
 
 function Result({ jid, r }) {

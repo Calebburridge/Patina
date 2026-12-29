@@ -1,4 +1,4 @@
-import { html, render, app, api, can, go, useState, useEffect, useRef, useApi, useDebounced, useKeys, Toasts, Modal, Btn, Fail, Field, Input, Loading, act, platform } from "./lib.js";
+import { html, render, app, api, can, go, useState, useEffect, useRef, useApi, useDebounced, useKeys, Toasts, Modal, Btn, Brand, Fail, Field, Input, Loading, act, platform } from "./lib.js";
 import { Overview } from "./overview.js";
 import { Devices, Device, Compare } from "./devices.js";
 import { Push, Preview } from "./push.js";
@@ -29,14 +29,14 @@ function Gate({ setup, needsCode, demo, done }) {
     setBusy(true);
     try { await api(setup ? "/setup" : "/login", { username: u, password: p, ...(setup ? { setup_code: code } : {}) }); await done(); } catch (x) { setErr(x); setBusy(false); }
   };
-  return html`<div class="gate"><form onSubmit=${submit}><div class="brand" style="padding:0"><img src="icon.svg" alt="" />Patina</div>
-    ${setup ? html`<div><h1>Create your admin account</h1><p class="sub">This is the first start${demo ? " of the demo" : ""}. There is no default password, so choose your own.</p></div>` : html`<h1>Sign in</h1>`}
+  return html`<div class="gate"><form onSubmit=${submit}><${Brand} />
+    ${setup ? html`<div><h1>Create your admin account</h1><p class="sub">This is the first start${demo ? " of the demo" : ""}. There is no default password, so choose your own.</p></div>` : html`<h1>Sign in</h1>${app.state.brand.message && html`<p class="sub" style="white-space:pre-line">${app.state.brand.message}</p>`}`}
     ${err && html`<${Fail} error=${err} />`}
     ${needsCode && html`<${Field} label="Setup code" hint="Printed in the window where Patina was started."><${Input} value=${code} onInput=${setCode} required autocomplete="off" /><//>`}
     <${Field} label="Username"><${Input} value=${u} onInput=${setU} required autofocus autocomplete="username" /><//>
     <${Field} label="Password" hint=${setup ? "At least 12 characters." : ""}><${Input} type="password" value=${p} onInput=${setP} required minlength=${setup ? 12 : undefined} autocomplete=${setup ? "new-password" : "current-password"} /><//>
     ${setup && html`<${Field} label="Password again"><${Input} type="password" value=${p2} onInput=${setP2} required autocomplete="new-password" /><//>`}
-    <button class="pri" disabled=${busy}>${setup ? "Create account" : "Sign in"}</button></form></div>`;
+    <button class="pri" disabled=${busy}>${setup ? "Create account" : "Sign in"}</button>${(app.state.brand.name || app.state.brand.logo) && html`<div class="hint foot">Patina ${app.state.version}</div>`}</form></div>`;
 }
 
 function Palette({ onClose }) {
@@ -66,7 +66,7 @@ function Shell({ refresh }) {
   const active = useApi("/jobs?active=true&limit=1", { every: 4000 });
   const main = useRef();
   const top = r.parts[0] || "";
-  useEffect(() => { document.title = (NAV.find((n) => n && n[0] === "/" + top)?.[1] || "Patina") + " · Patina"; if (top !== "terminal") main.current.scrollTop = 0; }, [r.path]);
+  useEffect(() => { document.title = (NAV.find((n) => n && n[0] === "/" + top)?.[1] || "Patina") + " · " + (app.state.brand.name || "Patina"); if (top !== "terminal") main.current.scrollTop = 0; }, [r.path, app.state.brand.name]);
   useEffect(() => { const f = (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && !e.target.closest?.(".xterm")) { e.preventDefault(); setOver("palette"); } }; addEventListener("keydown", f); return () => removeEventListener("keydown", f); }, []);
   useKeys((e) => {
     if (e.key === "/") { e.preventDefault(); setOver("palette"); }
@@ -93,7 +93,7 @@ function Shell({ refresh }) {
       default: return html`<div class="page"><h1>Page not found</h1><p><a href="#/">Go to the overview</a></p></div>`;
     }
   };
-  return html`<div class="shell"><aside class="rail"><a class="brand" href="#/"><img src="icon.svg" alt="" />Patina</a>
+  return html`<div class="shell"><aside class="rail"><${Brand} href="#/" />
       <nav aria-label="Main">${NAV.map((n, i) => !n ? html`<hr key=${i} />` : (!n[3] || can(n[3])) && html`<a key=${n[0]} href=${"#" + n[0]} class=${"/" + top === n[0] ? "on" : ""} aria-current=${"/" + top === n[0] ? "page" : undefined}>${n[1]}${n[0] === "/jobs" && active.data?.total > 0 && html`<b title="Active jobs">${active.data.total}</b>`}</a>`)}</nav>
       <div class="foot"><button class="link" onClick=${() => setOver("palette")}>Go to… <kbd>/</kbd></button><button class="link" onClick=${flip}>${theme === "dark" ? "Light" : "Dark"} theme</button><button class="link" onClick=${() => setOver("help")}>Shortcuts</button><span class="sub clip" title=${app.state.user.username}>${app.state.user.username} (${app.state.user.role})</span><button class="link" onClick=${() => setOver("password")}>Change password</button><button class="link" onClick=${async () => { await act(() => api("/logout", {})); refresh(); }}>Sign out</button></div></aside>
     <main class="main" ref=${main}>${app.state.demo && html`<div class="demo">Demo mode. These devices are simulated, and nothing on your network is contacted.</div>`}${page()}${can("operator") && html`<${Terminals} shown=${top === "terminal"} open=${top === "terminal" ? id : 0} />`}</main>

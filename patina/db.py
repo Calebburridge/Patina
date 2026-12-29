@@ -78,7 +78,8 @@ CREATE TABLE rules(
   id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, description TEXT NOT NULL DEFAULT '',
   severity TEXT NOT NULL DEFAULT 'medium', platforms TEXT NOT NULL DEFAULT '[]', group_ids TEXT NOT NULL DEFAULT '[]',
   kind TEXT NOT NULL CHECK(kind IN ('must','must_not')), pattern TEXT NOT NULL, is_regex INTEGER NOT NULL DEFAULT 1,
-  section TEXT NOT NULL DEFAULT '', fix TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1);
+  section TEXT NOT NULL DEFAULT '', fix TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1,
+  controls TEXT NOT NULL DEFAULT '{}');
 CREATE TABLE findings(
   rule_id INTEGER NOT NULL REFERENCES rules(id) ON DELETE CASCADE,
   device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE, config_id INTEGER NOT NULL,
@@ -109,14 +110,16 @@ CREATE TABLE terminals(
   started_at REAL NOT NULL, ended_at REAL, log BLOB);
 """
 
-VERSION = 2
+VERSION = 3
 # What each version added. A new database gets it all from SCHEMA.
-UPGRADES = {2: ["ALTER TABLE credentials ADD COLUMN public_key TEXT NOT NULL DEFAULT ''"]}
+UPGRADES = {2: ["ALTER TABLE credentials ADD COLUMN public_key TEXT NOT NULL DEFAULT ''"],
+            3: ["ALTER TABLE rules ADD COLUMN controls TEXT NOT NULL DEFAULT '{}'"]}  # fmt: skip
 
 DEFAULTS: dict[str, Any] = {
     "concurrency": 40, "device_timeout": 600, "silence_timeout": 30, "connect_timeout": 15, "keep_versions": 200,
-    "keep_days": 0, "stale_hours": 26, "default_credential_id": None, "syslog_enabled": False, "syslog_port": 5514,
+    "keep_days": 0, "stale_hours": 26, "old_days": 7, "default_credential_id": None, "syslog_enabled": False, "syslog_port": 5514,
     "syslog_bind": "127.0.0.1", "syslog_delay": 10, "log_terminals": False, "session_hours": 12, "base_url": "",
+    "brand_name": "", "brand_message": "", "brand_plate": False,
 }  # fmt: skip
 
 

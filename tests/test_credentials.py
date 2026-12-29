@@ -193,12 +193,14 @@ def test_database_from_1_0_is_upgraded(tmp_path):
     c.db.close()
     con = sqlite3.connect(tmp_path / "home" / "patina.db")
     con.execute("ALTER TABLE credentials DROP COLUMN public_key")
+    con.execute("ALTER TABLE rules DROP COLUMN controls")
+    con.execute("DELETE FROM settings WHERE key='_controls_linked'")
     con.execute("PRAGMA user_version=1")
     con.commit()
     con.close()
     c = Core(tmp_path / "home")
     assert c.db.val("SELECT public_key FROM credentials").split()[:2] == public.split()[:2]
-    assert c.db.val("PRAGMA user_version") == 2 and c.db.val("SELECT key_passphrase FROM credentials") is None
+    assert c.db.val("PRAGMA user_version") == 3 and c.db.val("SELECT key_passphrase FROM credentials") is None
     c.db.close()
 
 

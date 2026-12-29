@@ -142,7 +142,7 @@ async def test_every_feature_on_every_platform(make_app, browser):
     await p.until("() => document.querySelector('.page-head .st')?.textContent === 'OK'")
     await p.shot("job")
     await p.go("/")
-    await p.see("Yes, all 11")
+    await p.p.get_by_role("link", name="Current 11").wait_for()
 
     # A change made outside Patina shows up, and its diff can be read.
     for n in (ios, junos):
@@ -150,9 +150,16 @@ async def test_every_feature_on_every_platform(make_app, browser):
     await p.click("Back up everything now")
     await p.until("() => document.querySelector('.page-head .st')?.textContent === 'OK'")
     await p.go("/")
-    await p.see("2 devices")
-    await p.see("outside Patina")
+    await p.see("2 changes")
+    await p.see("2 devices changed outside Patina")
     await p.shot("overview")
+
+    # The changes open in place.
+    await p.click("See the changes")
+    await p.click(re.compile(ios), scope=p.dialog)
+    await p.dialog.locator(".diff").wait_for()
+    await p.shot("changes")
+    await p.click("Close", scope=p.dialog)
     await p.click(ios, role="link", scope=p.p.locator(".list"))
     await p.p.locator(".diff").wait_for()
     await p.see("Printer room")
@@ -267,7 +274,7 @@ async def test_every_feature_on_every_platform(make_app, browser):
     await p.see("restore.device")
     await p.p.get_by_text(re.compile("commands? sent")).first.click()
     await p.shot("audit")
-    for tab in ("credentials", "groups", "users", "alerts", "general", "filters", "hostkeys", "platforms"):
+    for tab in ("branding", "credentials", "groups", "users", "alerts", "general", "filters", "hostkeys", "platforms"):
         await p.go("/settings/" + tab)
         await p.p.locator(".tabs a.on").wait_for()
         await p.until("() => !document.querySelector('.loading')")
@@ -488,3 +495,59 @@ async def test_generate_an_ssh_key_and_log_in_with_it(make_app, browser):
     await p.go("/settings/general")
     await p.see("No recovery file yet")
     await p.shot("encryption_key")
+
+
+async def test_branding_new_job_and_frameworks(make_app, browser):
+    a = await make_app("ios", "junos")
+    p = await open_page(browser, a)
+    await sign_in(p)
+
+    # A job started from the Jobs page.
+    await p.go("/jobs")
+    await p.click("New job")
+    await p.dialog.get_by_label(next(iter(a.ids))).check()
+    await p.shot("new_job")
+    await p.click("Back up 1 device", scope=p.dialog)
+    await p.until("() => document.querySelector('.page-head .st')?.textContent === 'OK'")
+    # A push keeps the devices, and still goes through the preview.
+    await p.go("/jobs")
+    await p.click("New job")
+    await p.click("Push commands or config", scope=p.dialog)
+    await p.click("Every device", scope=p.dialog)
+    await p.dialog.get_by_text("2 devices").wait_for()
+    await p.click("Continue to Push", scope=p.dialog)
+    await p.p.get_by_role("button", name="Preview for 2 devices").wait_for()
+    # A schedule.
+    await p.go("/jobs")
+    await p.click("New job")
+    await p.click("Back up on a schedule", scope=p.dialog)
+    await p.fill("Name", "Nightly", p.dialog)
+    await p.click("Every device", scope=p.dialog)
+    await p.dialog.get_by_text("2 devices").wait_for()
+    await p.click("Save schedule", scope=p.dialog)
+    await p.see("Nightly")
+
+    await p.go("/compliance")
+    await p.click("Frameworks…")
+    await p.dialog.get_by_label(re.compile("PCI DSS")).check()
+    await p.click("Save", scope=p.dialog)
+    await p.click("PCI DSS")
+    await p.click(re.compile("^2.2.7"))
+    await p.see("Rules for 2.2.7")
+    await p.shot("framework")
+
+    await p.go("/settings/branding")
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 40"><rect width="120" height="40" fill="#fff"/></svg>'
+    await p.p.get_by_label("Choose a logo").set_input_files({"name": "logo.svg", "mimeType": "image/svg+xml", "buffer": svg})
+    await p.p.locator(".rail .brand img").last.wait_for()
+    await p.fill("Company name", "Example Health")
+    await p.fill("Message on the sign-in page", "Authorized staff only.")
+    await p.click("Save branding")
+    await p.until("() => document.title.endsWith('Example Health')")
+    assert await p.p.evaluate("document.querySelector('.rail .brand img').getBoundingClientRect().width") > 100
+    await p.shot("branding")
+    await p.click("Sign out")
+    await p.see("Authorized staff only.")
+    assert await p.p.evaluate("document.querySelector('.gate .brand img').getBoundingClientRect().width") > 200
+    await p.shot("signin")
+    assert not p.problems, p.problems

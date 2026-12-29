@@ -8,8 +8,8 @@ written from public documentation. Expect real devices to show prompts, messages
 
 | | Result |
 |---|---|
-| Device, application and documentation tests | 246 passed |
-| Browser tests, in Edge on Windows | 17 passed |
+| Device, application and documentation tests | 286 passed |
+| Browser tests, in Edge on Windows | 19 passed |
 | 500 devices, and killing the program | 4 passed |
 | Known vulnerabilities in the locked dependencies (`pip-audit`) | None |
 | CI on Windows and Linux, with Python 3.12 and 3.14 | See the checks on the pull request |
@@ -141,3 +141,14 @@ success and failure, that nothing is decrypted when a host key changes, SSH key 
 
 **Not proven:** a TPM was not used, and Patina itself was not run as that service. The key-install commands in the user guide were
 not tried on real devices.
+
+## After the first feedback (theme, branding, overview, jobs, frameworks)
+
+**Automated:** `tests/test_feedback.py` checks the logo upload and what it refuses, the ages behind the pie and that each slice lists
+the same devices, the change list, the health counts, the move from an older database, and every framework rule against configs
+that should pass and fail. A browser test uses New job, the frameworks and the branding page.
+
+**By hand:** the new pages were looked at in both themes, and text colors were measured against WCAG AA.
+
+**Found and fixed:** an SVG logo without a fixed size was invisible on the sign-in page. The first framework mapping matched type 7
+"password encryption" to PCI DSS 8.3.2, which asks for strong cryptography.

@@ -15,7 +15,20 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Res
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field, field_validator
 
-from . import __version__, compliance, cron, diffing, discovery, ops, restore, terminal, textproc, vault
+from . import (
+    __version__,
+    brand,
+    compliance,
+    cron,
+    diffing,
+    discovery,
+    frameworks,
+    ops,
+    restore,
+    terminal,
+    textproc,
+    vault,
+)
 from .core import EVENTS, Core, render_template, search_pattern
 from .db import DEFAULTS
 from .driver import RE_TIMEOUT, DriverError, compile_re
@@ -132,7 +145,7 @@ def state(request: Request, core: C):
     user = find_user(core, request.cookies.get(COOKIE))
     first = core.db.val("SELECT COUNT(*) FROM users") == 0
     out: dict[str, Any] = {"version": __version__, "setup": first, "demo": core.demo,
-                           "needs_code": first and bool(request.app.state.setup_code), "user": None}  # fmt: skip
+                           "needs_code": first and bool(request.app.state.setup_code), "user": None, "brand": brand.public(core.db)}  # fmt: skip
     if user:
         out["user"] = {k: user[k] for k in ("id", "username", "role")}
         out["platforms"] = [d.public() for d in sorted(core.registry.drivers.values(), key=lambda d: d.label)]
@@ -285,13 +298,33 @@ def overview(user: Viewer, core: C):
     fleet = [[r["id"], r["name"], "stale" if r["status"] == "ok" and r["last_success"] < stale else r["status"], r["last_success"]] for r in
              db.all("SELECT id, name, status, last_success FROM devices WHERE enabled=1 ORDER BY name COLLATE NOCASE LIMIT 5000")]  # fmt: skip
     comp = db.one("SELECT COALESCE(SUM(status='fail'),0) fail, COALESCE(SUM(status='pass'),0) pass FROM findings")
-    broken = db.val("SELECT COUNT(DISTINCT device_id) FROM findings WHERE status='fail'")
+    checks = db.one("""SELECT COUNT(*) checked, COALESCE(SUM(bad),0) failing FROM (SELECT MAX(f.status IN ('fail','error')) bad
+        FROM findings f JOIN devices d ON d.id=f.device_id WHERE d.enabled=1 GROUP BY f.device_id)""")
+    broken = checks["failing"]
+    trouble = db.val("""SELECT COUNT(*) FROM devices d WHERE d.enabled=1 AND (d.status='failed' OR EXISTS(
+        SELECT 1 FROM findings f WHERE f.device_id=d.id AND f.status IN ('fail','error')))""")
+    old = now - db.setting("old_days") * 86400
+    ages = db.one("""SELECT COALESCE(SUM(last_success>=?1),0) fresh, COALESCE(SUM(last_success<?1 AND last_success>=?2),0) aging,
+        COALESCE(SUM(last_success<?2),0) old, COALESCE(SUM(last_success IS NULL),0) none FROM devices WHERE enabled=1""", stale, old)
+    today = db.one("""SELECT COUNT(*) changes, COUNT(DISTINCT device_id) devices, COUNT(DISTINCT CASE WHEN cause='external' THEN device_id END) outside
+        FROM configs WHERE kind='running' AND cause<>'first' AND created_at>?""", now - 86400)
     jobs = db.all("SELECT id, title, type, status, created_at FROM jobs WHERE status IN ('running','queued','paused') ORDER BY id DESC LIMIT 5")
     nxt = db.one("SELECT name, next_run FROM schedules WHERE enabled=1 AND next_run IS NOT NULL ORDER BY next_run LIMIT 1")
     return {"counts": counts, "changes": changes, "failing": failing, "overdue": overdue, "unsaved": unsaved, "fleet": fleet,
             "compliance": {**(comp or {}), "devices_failing": broken}, "active_jobs": jobs, "next_schedule": nxt,
-            "stale_hours": db.setting("stale_hours"),
+            "stale_hours": db.setting("stale_hours"), "old_days": db.setting("old_days"), "ages": ages, "today": today, "trouble": trouble, "checks": checks,
             "host_key_alerts": db.val("SELECT COUNT(*) FROM host_keys WHERE new_fingerprint IS NOT NULL")}  # fmt: skip
+
+
+@router.get("/changes")
+def changes(user: Viewer, core: C, hours: Annotated[int, Query(ge=1, le=8760)] = 24, offset: Annotated[int, Query(ge=0)] = 0):
+    """Config changes on every device, newest first."""
+    where = "FROM configs c JOIN devices d ON d.id=c.device_id WHERE c.kind='running' AND c.cause<>'first' AND c.created_at>?"
+    since = time.time() - hours * 3600
+    items = core.db.all(f"""SELECT c.id, c.device_id, d.name, d.site, c.created_at, c.cause, c.origin, c.added, c.removed, c.job_id, j.created_by,
+        (SELECT MAX(p.id) FROM configs p WHERE p.device_id=c.device_id AND p.kind='running' AND p.id<c.id) previous_id
+        {where.replace(" WHERE", " LEFT JOIN jobs j ON j.id=c.job_id WHERE")} ORDER BY c.id DESC LIMIT 100 OFFSET ?""", since, offset)  # fmt: skip
+    return {"items": items, "total": core.db.val("SELECT COUNT(*) " + where, since)}
 
 
 # -- devices -----------------------------------------------------------------------------------
@@ -357,7 +390,14 @@ def device_filter(core: Core, q="", group_id=None, site=None, tag=None, platform
         "legacy": "d.enabled=1 AND (d.used_legacy=1 OR d.protocol='telnet' OR d.allow_legacy=1)",
         "noncompliant": "EXISTS(SELECT 1 FROM findings f WHERE f.device_id=d.id AND f.status='fail')",
     }  # fmt: skip
-    if status == "current":
+    old = time.time() - core.db.setting("old_days") * 86400
+    if status in ("fresh", "aging", "old", "none"):  # By the age of the last good backup, whatever happened since.
+        where.append("d.enabled=1 AND " + {"fresh": "d.last_success>=?", "aging": "d.last_success<? AND d.last_success>=?", "old": "d.last_success<?",
+                                           "none": "d.last_success IS NULL"}[status])  # fmt: skip
+        args += {"fresh": [stale], "aging": [stale, old], "old": [old], "none": []}[status]
+    elif status == "trouble":
+        where.append("d.enabled=1 AND (d.status='failed' OR EXISTS(SELECT 1 FROM findings f WHERE f.device_id=d.id AND f.status IN ('fail','error')))")
+    elif status == "current":
         where.append("d.enabled=1 AND d.status='ok' AND d.last_success>=?")
         args.append(stale)
     elif status == "stale":
@@ -1363,6 +1403,7 @@ class RuleIn(BaseModel):
     section: str = Field("", max_length=1000)
     fix: str = Field("", max_length=20000)
     enabled: bool = True
+    controls: dict[str, list[str]] | None = None  # None keeps what is stored.
 
 
 def rule_row(body: RuleIn) -> dict:
@@ -1371,14 +1412,15 @@ def rule_row(body: RuleIn) -> dict:
             compile_re(body.pattern)
         if body.section:
             compile_re(body.section)
-    except DriverError as exc:
+        controls = {} if body.controls is None else {"controls": json.dumps(frameworks.clean(body.controls))}
+    except (DriverError, ValueError) as exc:
         raise HTTPException(422, str(exc)) from None
-    return {**body.model_dump(), "platforms": json.dumps(body.platforms), "group_ids": json.dumps(body.group_ids),
+    return {**body.model_dump(exclude={"controls"}), **controls, "platforms": json.dumps(body.platforms), "group_ids": json.dumps(body.group_ids),
             "is_regex": int(body.is_regex), "enabled": int(body.enabled)}  # fmt: skip
 
 
 def rule_out(r: dict) -> dict:
-    return {**r, "platforms": json.loads(r["platforms"]), "group_ids": json.loads(r["group_ids"])}
+    return {**r, "platforms": json.loads(r["platforms"]), "group_ids": json.loads(r["group_ids"]), "controls": json.loads(r["controls"])}
 
 
 @router.get("/rules")
@@ -1404,6 +1446,26 @@ def rule_save(body: RuleIn, user: Operator, core: C, rid: int | None = None):
     core.db.audit(user["username"], "rule.save", body.name, ip=user["ip"])
     compliance.check_all(core)
     return {"id": rid}
+
+
+class FrameworksIn(BaseModel):
+    enabled: list[str]
+
+
+@router.get("/frameworks")
+def frameworks_list(user: Viewer, core: C):
+    return frameworks.report(core)
+
+
+@router.put("/frameworks")
+def frameworks_save(body: FrameworksIn, user: Operator, core: C):
+    if set(body.enabled) - set(frameworks.FRAMEWORKS):
+        raise HTTPException(422, "Unknown framework.")
+    added = frameworks.switch(core, body.enabled)
+    core.db.audit(user["username"], "compliance.frameworks", ", ".join(body.enabled) or "none", ip=user["ip"], detail={"rules_added": added})
+    if added:
+        compliance.check_all(core)
+    return {"added": added}
 
 
 @router.post("/rules/test")
@@ -1435,7 +1497,7 @@ def rule_delete(rid: int, user: Operator, core: C):
 
 
 def findings_of(core: Core, where: str = "", *args) -> list[dict]:
-    rows = core.db.all(f"""SELECT f.*, r.name rule, r.severity, r.fix, r.description, d.name device, d.platform, d.site FROM findings f
+    rows = core.db.all(f"""SELECT f.*, r.name rule, r.severity, r.fix, r.description, r.controls, d.name device, d.platform, d.site FROM findings f
         JOIN rules r ON r.id=f.rule_id JOIN devices d ON d.id=f.device_id {where}
         ORDER BY f.status='fail' DESC, CASE r.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END, r.name, d.name""", *args)  # fmt: skip
     for r in rows:
@@ -1444,17 +1506,30 @@ def findings_of(core: Core, where: str = "", *args) -> list[dict]:
 
 
 @router.get("/findings")
-def findings(user: Viewer, core: C, rule_id: int | None = None, status: str = "fail"):
-    return findings_of(core, "WHERE f.status=? AND (? IS NULL OR f.rule_id=?)", status, rule_id, rule_id)[:5000]
+def findings(user: Viewer, core: C, rule_id: int | None = None, status: str = "fail", framework: str = "", control: str = ""):
+    rows = findings_of(core, "WHERE f.status=? AND (? IS NULL OR f.rule_id=?)", status, rule_id, rule_id)
+    return [r for r in rows if in_scope(r, framework, control)][:5000]
+
+
+def in_scope(row: dict, framework: str, control: str = "") -> bool:
+    if not framework:
+        return True
+    ids = json.loads(row["controls"]).get(framework, [])
+    return control in ids if control else bool(ids)
 
 
 @router.get("/export/compliance.csv")
-def findings_csv(user: Viewer, core: C):
+def findings_csv(user: Viewer, core: C, framework: str = ""):
+    if framework and framework not in frameworks.FRAMEWORKS:
+        raise HTTPException(422, "Unknown framework.")
+    shown = [framework] if framework else frameworks.enabled(core)
+    names = [f"{frameworks.FRAMEWORKS[f]['name']} {frameworks.FRAMEWORKS[f]['version']}" for f in shown]
     rows = [[f["device"], f["platform"], f["site"], f["rule"], f["severity"], {"na": "not applicable"}.get(f["status"], f["status"]),
              "; ".join(f"{x['text']} ({x['why']})".strip() for x in f["detail"]),
-             time.strftime("%Y-%m-%d %H:%M", time.localtime(f["since"])), time.strftime("%Y-%m-%d %H:%M", time.localtime(f["checked_at"]))]
-            for f in findings_of(core)]  # fmt: skip
-    return to_csv(["device", "platform", "site", "rule", "severity", "result", "evidence", "since", "checked"], rows, "patina-compliance.csv")
+             time.strftime("%Y-%m-%d %H:%M", time.localtime(f["since"])), time.strftime("%Y-%m-%d %H:%M", time.localtime(f["checked_at"])),
+             *("; ".join(json.loads(f["controls"]).get(x, [])) for x in shown)]
+            for f in findings_of(core) if in_scope(f, framework)]  # fmt: skip
+    return to_csv(["device", "platform", "site", "rule", "severity", "result", "evidence", "since", "checked", *names], rows, f"patina-compliance{'-' + framework if framework else ''}.csv")
 
 
 # -- alerts ------------------------------------------------------------------------------------
@@ -1540,7 +1615,7 @@ def channel_delete(cid: int, user: Admin, core: C):
 # -- settings ----------------------------------------------------------------------------------
 
 LIMITS = {"concurrency": (1, 500), "device_timeout": (30, 7200), "silence_timeout": (3, 600), "connect_timeout": (2, 120), "keep_versions": (0, 100000),
-          "keep_days": (0, 36500), "stale_hours": (1, 8760), "syslog_port": (1, 65535), "syslog_delay": (0, 3600), "session_hours": (1, 720)}  # fmt: skip
+          "keep_days": (0, 36500), "stale_hours": (1, 8760), "old_days": (1, 3650), "syslog_port": (1, 65535), "syslog_delay": (0, 3600), "session_hours": (1, 720)}  # fmt: skip
 
 
 @router.get("/settings")
@@ -1575,6 +1650,9 @@ async def settings_put(user: Admin, core: C, request: Request, body: Annotated[d
                 except ValueError:
                     raise HTTPException(422, "The syslog listen address must be an IP address.") from None
         clean[k] = v
+    now = {**core.db.settings(), **clean}
+    if now["old_days"] * 24 <= now["stale_hours"]:
+        raise HTTPException(422, "A backup must turn yellow (hours) before it turns red (days).")
     with core.db.tx():
         for k, v in clean.items():
             core.db.set_setting(k, v)
@@ -1582,6 +1660,30 @@ async def settings_put(user: Admin, core: C, request: Request, body: Annotated[d
     if any(k.startswith("syslog") for k in clean):
         await request.app.state.scheduler.syslog.apply()
     return {"ok": True, "syslog_error": request.app.state.scheduler.syslog.error}
+
+
+class LogoIn(BaseModel):
+    data: str = Field(max_length=2_000_000)  # Base64. An empty string removes the logo.
+
+
+@router.put("/brand/logo")
+def logo_save(body: LogoIn, user: Admin, core: C):
+    try:
+        brand.save_logo(core.db, body.data)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    core.db.audit(user["username"], "settings.logo", "saved" if body.data else "removed", ip=user["ip"])
+    return {"ok": True}
+
+
+@router.get("/brand/logo")
+def logo(core: C):
+    """Shown on the sign-in page, so it needs no login."""
+    kind, data = brand.logo(core.db)
+    if not data:
+        raise not_found("Logo")
+    # An SVG can hold scripts. As an image it cannot run them, and this stops it when the address is opened directly.
+    return Response(data, media_type=kind, headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox"})
 
 
 class FilterIn(BaseModel):

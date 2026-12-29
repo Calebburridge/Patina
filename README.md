@@ -22,7 +22,9 @@ It comes with a demo network of simulated devices, so you can try all of it with
 - **Restore** an older version with the method that suits the platform.
 - **Terminal** tabs over SSH and Telnet with saved logins and optional recording.
 - **Search** every current config, with regular expressions if you like.
-- **Compliance** rules with a report, and a set of starter rules.
+- **Compliance** rules with a report, a set of starter rules, and results per control for NIST SP 800-53, PCI DSS, HIPAA,
+  ISO/IEC 27001 and CIS Controls.
+- **Your company's name and logo** in the menu and on the sign-in page.
 - **Alerts** by email and webhook when a config changes outside Patina, a backup fails, or an SSH host key changes.
 - **Users and audit**: admin, operator and read-only roles, and a log of who sent which commands to which device.
 

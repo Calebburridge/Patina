@@ -578,7 +578,7 @@ async def test_every_route_needs_a_login_and_viewers_cannot_write(make_app):
         path = r.path.removeprefix("/api")
         url = re.sub(r"\{\w+\}", "999999", path)
         for m in r.methods - {"HEAD"}:
-            if path in open_routes:
+            if path in open_routes or (m, path) == ("GET", "/brand/logo"):
                 continue
             n += 1
             assert (await nobody.request(m, url, json={})).status_code == 401, (m, path)

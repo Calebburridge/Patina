@@ -1,4 +1,4 @@
-import { html, api, act, app, can, go, platform, qs, useApi, useState, useEffect, useDebounced, useConfirm, Load, Status, Time, Empty, Btn, FormModal, Field, Input, Select, Seg, Modal, copy, Check, Fail, TargetPicker, plural, toast, stamp } from "./lib.js";
+import { html, Brand, refreshState, api, act, app, can, go, platform, qs, useApi, useState, useEffect, useDebounced, useConfirm, Load, Status, Time, Empty, Btn, FormModal, Field, Input, Select, Seg, Modal, copy, Check, Fail, TargetPicker, plural, toast, stamp } from "./lib.js";
 import { AuditRow } from "./devices.js";
 
 const Panel = ({ title, sub, action, children }) => html`<section class="panel"><header><h2>${title}</h2><div class="right">${action}</div></header>${sub && html`<div class="body" style="padding-bottom:0"><p class="sub">${sub}</p></div>`}${children}</section>`;
@@ -8,7 +8,7 @@ const upd = (set) => (k) => (v) => set((o) => ({ ...o, [k]: v }));
 
 // -- schedules -------------------------------------------------------------------------------
 
-const PRESET = [["0 2 * * *", "Every night at 02:00"], ["0 */6 * * *", "Every 6 hours"], ["0 * * * *", "Every hour"], ["0 3 * * 0", "Sundays at 03:00"]];
+export const PRESET = [["0 2 * * *", "Every night at 02:00"], ["0 */6 * * *", "Every 6 hours"], ["0 * * * *", "Every hour"], ["0 3 * * 0", "Sundays at 03:00"]];
 function ScheduleForm({ s, onClose, done }) {
   const [f, set] = useState(s || { name: "", cron: "0 2 * * *", target: { all: true }, enabled: true }), up = upd(set), cron = useDebounced(f.cron), next = useApi(`/cron?expr=${encodeURIComponent(cron)}`);
   return html`<${FormModal} title=${s ? "Edit schedule" : "New backup schedule"} onClose=${onClose} save=${async () => { const { _devices, ...target } = f.target; await api(s ? `/schedules/${s.id}` : "/schedules", { ...f, target, enabled: !!f.enabled }, s ? "PUT" : "POST"); done(); onClose(); }}><div class="form"><${Field} label="Name"><${Input} value=${f.name} onInput=${up("name")} required autofocus /><//><${Field} label="When"><${Select} value=${PRESET.some((p) => p[0] === f.cron) ? f.cron : ""} onChange=${(v) => v && up("cron")(v)} options=${[...PRESET, ["", "Custom"]]} /><//><${Field} wide label="Cron expression" hint=${next.error ? next.error.message : next.data ? `Next runs: ${next.data.next.map((t) => stamp(t)).join("; ")}` : ""}><${Input} class="mono" value=${f.cron} onInput=${up("cron")} required /><//></div><h3>Devices to back up</h3><${TargetPicker} value=${f.target} onChange=${up("target")} /><${Check} label="Enabled" checked=${!!f.enabled} onChange=${up("enabled")} /><//>`;
@@ -106,14 +106,34 @@ function Platforms() {
   return html`<${Panel} title="Platforms" action=${can("admin") && html`<${Btn} onClick=${async () => { const r = await act(() => api("/drivers/reload", {})); if (r) { toast(`${r.count} platforms loaded`); app.state = await api("/state"); q.reload(); } }}>Reload driver files<//>`}><${Load} q=${q}>${(d) => html`<div class="body stack"><p class="sub">To add a platform, put a YAML file in <code>${d.folder}</code> and reload. See docs/ADDING_A_PLATFORM.md.</p>${d.problems.map((p) => html`<div class="note bad" key=${p}>${p}</div>`)}</div><${Table} head=${["Platform", "Name", "Safety net for changes", "Startup compare", "Restore", "Source"]}>${d.drivers.map((p) => html`<tr key=${p.name}><td><b>${p.label}</b></td><td class="mono">${p.name}</td><td>${p.safety.label}</td><td>${p.has_startup ? "Yes" : "Not needed or not known"}</td><td>${{ delta: "Undo the differences", load_override: "Replace the whole config" }[p.restore] || "No"}</td><td>${p.source}</td></tr>`)}<//>`}<//><//>`;
 }
 
+function Branding() {
+  const b = app.state.brand, [f, set] = useState({ brand_name: b.name, brand_message: b.message, brand_plate: b.plate }), [err, setErr] = useState(null), up = upd(set), [ask, setAsk] = useConfirm();
+  const save = async (e) => { e.preventDefault(); setErr(null); try { await api("/settings", f, "PUT"); await refreshState(); toast("Branding saved"); } catch (x) { setErr(x); } };
+  const upload = async (e) => {
+    const file = e.target.files[0]; e.target.value = ""; setErr(null);
+    if (!file) return;
+    if (file.size > 1e6) return setErr(new Error("The logo can be up to 1 MB."));
+    const url = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsDataURL(file); });
+    try { await api("/brand/logo", { data: url.slice(url.indexOf(",") + 1) }, "PUT"); await refreshState(); toast("Logo saved"); } catch (x) { setErr(x); }
+  };
+  return html`<form class="stack" onSubmit=${save}>${err && html`<${Fail} error=${err} />`}
+    <${Panel} title="Company logo"><div class="body stack"><div class="rail preview"><${Brand} /></div>
+      <${Field} label=${b.logo ? "Replace the logo" : "Choose a logo"} hint="PNG, JPEG, WebP or SVG, up to 1 MB. It shows in the menu and on the sign-in page, both on navy."><input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange=${upload} /><//>
+      ${b.logo && html`<div><button type="button" class="danger" onClick=${() => setAsk({ title: "Remove the logo?", text: "You would have to upload it again to get it back.", ok: "Remove", onOk: async () => { await api("/brand/logo", { data: "" }, "PUT"); await refreshState(); } })}>Remove logo</button></div>`}
+      <${Check} label="Put the logo on a white background" hint="For a dark logo that is hard to see on navy." checked=${f.brand_plate} onChange=${up("brand_plate")} /></div><//>
+    <${Panel} title="Name and message"><div class="body form"><${Field} label="Company name" hint="Shown under the logo and in the browser tab. Leave it empty if your logo has the name in it."><${Input} value=${f.brand_name} onInput=${up("brand_name")} maxlength="60" /><//>
+      <${Field} wide label="Message on the sign-in page" hint="For example who may use this system. Anyone who can open the page can read it."><textarea rows="3" maxlength="300" value=${f.brand_message} onInput=${(e) => up("brand_message")(e.target.value)}></textarea><//></div><//>
+    <div><button class="pri">Save branding</button></div>${ask}</form>`;
+}
+
 function General() {
   const q = useApi("/settings"), [f, set] = useState(null), [err, setErr] = useState(null), up = upd(set);
-  useEffect(() => { if (q.data && !f) { const { default_credential_id, ...v } = q.data.values; set(v); } }, [q.data]);
+  useEffect(() => { if (q.data && !f) { const { default_credential_id, brand_name, brand_message, brand_plate, ...v } = q.data.values; set(v); } }, [q.data]);
   if (!f) return html`<${Load} q=${q}>${() => ""}<//>`;
   const num = (k, label, hint) => html`<${Field} label=${label} hint=${hint}><${Input} type="number" min=${q.data.limits[k][0]} max=${q.data.limits[k][1]} value=${f[k]} onInput=${(v) => up(k)(v === "" ? "" : Number(v))} required /><//>`;
   const save = async (e) => { e.preventDefault(); setErr(null); try { const r = await api("/settings", f, "PUT"); if (r.syslog_error) throw new Error(r.syslog_error); toast("Settings saved"); q.reload(); } catch (x) { setErr(x); } };
   return html`<form class="stack" onSubmit=${save}>${err && html`<${Fail} error=${err} />`}
-    <${Panel} title="Backups"><div class="body form">${num("concurrency", "Devices at the same time", "For backups. Pushes also obey their batch size.")}${num("stale_hours", "A backup is overdue after (hours)")}${num("connect_timeout", "Give up connecting after (seconds)")}${num("silence_timeout", "Give up on a silent device after (seconds)", "Raise this for slow devices.")}${num("device_timeout", "Longest time for one device (seconds)")}</div><//>
+    <${Panel} title="Backups"><div class="body form">${num("concurrency", "Devices at the same time", "For backups. Pushes also obey their batch size.")}${num("stale_hours", "A backup turns yellow, and is overdue, after (hours)")}${num("old_days", "A backup turns red after (days)")}${num("connect_timeout", "Give up connecting after (seconds)")}${num("silence_timeout", "Give up on a silent device after (seconds)", "Raise this for slow devices.")}${num("device_timeout", "Longest time for one device (seconds)")}</div><//>
     <${Panel} title="History"><div class="body form">${num("keep_versions", "Versions to keep per device", "0 keeps all of them.")}${num("keep_days", "Delete versions older than (days)", "0 turns this off.")}<p class="hint wide">The newest version, baselines and pinned versions are always kept. The database is ${(q.data.database_size / 1048576).toFixed(1)} MB, in <code>${q.data.home}</code>.</p></div><//>
     <${Panel} title="Back up as soon as a device reports a change"><div class="body stack"><${Check} label="Listen for syslog messages" hint="Point your devices' syslog here. Patina keeps no logs. It only watches for config-change messages." checked=${f.syslog_enabled} onChange=${up("syslog_enabled")} />${f.syslog_enabled && html`<div class="form"><${Field} label="Listen on address" hint="0.0.0.0 accepts messages from the network."><${Input} value=${f.syslog_bind} onInput=${up("syslog_bind")} /><//>${num("syslog_port", "UDP port", "Below 1024 needs extra rights on Linux.")}${num("syslog_delay", "Wait before backing up (seconds)", "Lets an engineer finish typing.")}</div><p class="sub">${q.data.syslog.listening ? `Listening. ${plural(q.data.syslog.received, "message")} received since Patina started.` : q.data.syslog.error || "Starts when you save."}</p>`}</div><//>
     <${Panel} title="Encryption key"><div class="body stack"><p>The key that decrypts saved passwords and configs is in ${q.data.key.where}. ${q.data.key.strong ? "" : html`<b>This system offers no keystore, so anyone who can read this account's files can read it.</b>`}</p><p>${q.data.key.recovery_saved_at ? html`Recovery file last saved <${Time} ts=${q.data.key.recovery_saved_at} />.` : html`<b>No recovery file yet.</b> If this computer or account is lost, the backups cannot be read.`}</p><p class="hint">To save one, run <code>export-key FILE</code> with Patina's start script.</p></div><//>
@@ -121,7 +141,7 @@ function General() {
     <div><button class="pri">Save settings</button></div></form>`;
 }
 
-const TABS = [["credentials", "Credentials", Credentials, "admin"], ["groups", "Groups", Groups, "admin"], ["users", "Users", Users, "admin"], ["alerts", "Alerts", Channels, "admin"], ["general", "Backups and access", General, "admin"], ["filters", "Noise filters", Filters, "operator"], ["hostkeys", "Host keys", HostKeys, "operator"], ["platforms", "Platforms", Platforms, "operator"]];
+const TABS = [["credentials", "Credentials", Credentials, "admin"], ["groups", "Groups", Groups, "admin"], ["users", "Users", Users, "admin"], ["alerts", "Alerts", Channels, "admin"], ["branding", "Branding", Branding, "admin"], ["general", "Backups and access", General, "admin"], ["filters", "Noise filters", Filters, "operator"], ["hostkeys", "Host keys", HostKeys, "operator"], ["platforms", "Platforms", Platforms, "operator"]];
 export function Settings({ tab }) {
   const mine = TABS.filter((t) => can(t[3]));
   if (!mine.length) return html`<div class="page"><h1>Settings</h1><div class="panel"><${Empty} title="Nothing to set here"><p>Your role is read-only. You can change your password from the menu on the left.</p><//></div></div>`;

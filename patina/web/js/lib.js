@@ -12,6 +12,15 @@ export const platform = (name) => app.state?.platforms?.find((p) => p.name === n
 export const plat = (name) => platform(name).label.replace(/ \(.*\)$/, "");
 export const go = (path) => { location.hash = "#" + path; };
 
+/** The company's logo and name, or Patina's when none is set. */
+export function Brand({ href }) {
+  const b = app.state?.brand || {}, own = b.logo || b.name;
+  const inner = own ? html`${b.logo && html`<span class=${"mark" + (b.plate ? " plate" : "")}><img src=${b.logo} alt=${b.name ? "" : "Company logo"} /></span>`}${b.name && html`<span>${b.name}</span>`}` : html`<img src="icon.svg" alt="" />Patina`;
+  const cls = "brand" + (own ? " own" : "");
+  return href ? html`<a class=${cls} href=${href}>${inner}</a>` : html`<div class=${cls}>${inner}</div>`;
+}
+export const refreshState = async () => { app.state = await api("/state"); app.listeners.forEach((f) => f()); };
+
 export class ApiError extends Error { constructor(m, status) { super(m); this.status = status; } }
 
 export async function api(path, body, method) {
