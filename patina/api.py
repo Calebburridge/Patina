@@ -1537,7 +1537,7 @@ LIMITS = {"concurrency": (1, 500), "device_timeout": (30, 7200), "silence_timeou
 def settings_get(user: Admin, core: C, request: Request):
     s = request.app.state.scheduler.syslog
     return {"values": core.db.settings(), "limits": LIMITS, "home": str(core.home), "syslog": {"listening": bool(s.transport), "error": s.error, "received": s.received},
-            "database_size": (core.home / "patina.db").stat().st_size}  # fmt: skip
+            "database_size": core.db.val("SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()")}  # fmt: skip
 
 
 @router.put("/settings")

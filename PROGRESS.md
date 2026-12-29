@@ -26,5 +26,5 @@ Re-read this and CLAUDE.md after any break.
 ## Delivery
 - [ ] Tests and CI on Windows and Linux
 - [x] README, DECISIONS, docs/
-- [ ] Pass 1, Pass 2, Pass 3 in docs/VERIFICATION.md
+- [x] Pass 1, Pass 2, Pass 3 in docs/VERIFICATION.md
 - [ ] PR open, CI green
