@@ -137,6 +137,31 @@ def safety_status(d: Driver, running: str, mode: str = "config") -> dict:
     return {"active": True, "label": s["label"], "detail": s["detail"], "timed": s["kind"] == "timed_revert"}
 
 
+def framing(d: Driver, running: str, spec: ChangeSpec) -> dict:
+    """Every command Patina adds around the user's lines, in order, so that the preview can show them.
+    A test compares this with what is really sent on every platform."""
+
+    def text(items) -> list[str]:
+        cmds = [i if isinstance(i, str) else i["command"] for i in items if i]
+        return [c.replace("{minutes}", str(spec.revert_minutes)).replace("{name}", spec.name) for c in cmds]
+
+    login = text([d.enable, *d.paging.get("disable", [])])
+    save = text([d.data.get("save")])
+    if spec.mode == "exec":
+        return {"login": login, "before": [], "after": [], "confirm": [], "save": save, "on_reject": []}
+    active = spec.use_safety and safety_status(d, running, spec.mode)["active"]
+    sf: dict = d.safety if active else {}
+    enter, leave = d.config_mode["enter"], d.config_mode["exit"]
+    before = [*sf.get("before", []), sf.get("enter") or enter, *sf.get("after_enter", [])]
+    if spec.mode == "load":
+        before.append(d.restore["enter"])
+    after = [sf.get("preview"), sf.get("check"), sf.get("commit"), leave, *sf.get("commit_exec", [])]
+    confirm = [enter, *sf["confirm_config"], leave] if sf.get("confirm_config") else sf.get("confirm", [])
+    on_reject = [*sf["abort_config"], leave] if sf.get("abort_config") else [leave, *sf.get("abort", [])]
+    return {"login": login, "before": text(before), "after": text(after), "confirm": text(confirm), "save": save,
+            "on_reject": text(on_reject)}  # fmt: skip
+
+
 class _Change:
     def __init__(self, open_session: OpenSession, spec: ChangeSpec, driver: Driver, running: str,
                  progress: Callable[[int, str], None]):  # fmt: skip
@@ -213,6 +238,9 @@ class _Change:
             await self._verify_and_confirm()
         return res
 
+    async def _leave(self, s: DeviceSession) -> None:
+        self._record(await s.exit_config(), ignore_errors=True)
+
     async def _prepare(self, s: DeviceSession) -> bool:
         for cmd in self.safety.get("before", []):
             step = await self._special(s, cmd)
@@ -227,7 +255,7 @@ class _Change:
         for cmd in self.safety.get("after_enter", []):
             step = await self._special(s, cmd)
             if step.status == "error":
-                await s.exit_config()
+                await self._leave(s)
                 return self._nothing_sent(f'The safety net could not be set up with "{self._fmt(cmd)}": '
                                           + "; ".join(step.messages))  # fmt: skip
             self.armed = True
@@ -280,6 +308,7 @@ class _Change:
         staged = bool(sf.get("staged"))
         if sf.get("preview"):
             r = await s.run(sf["preview"])
+            self._record(r, ignore_errors=True)
             res.device_diff = "\n".join(ln for ln in r.output.split("\n") if not regex.match(r"\[edit\]\s*$", ln)).strip()
         if res.status != "ok" and (self.spec.stop_on_error or staged):
             await self._abort(s)
@@ -296,7 +325,7 @@ class _Change:
                     return
                 if key == "commit":
                     self.armed = True
-        await s.exit_config()
+        await self._leave(s)
         for item in sf.get("commit_exec", []):
             self.committing = True
             step = await self._special(s, item)
@@ -321,12 +350,12 @@ class _Change:
         if sf.get("abort_config") and s.mode == "config":
             for cmd in sf["abort_config"]:
                 await self._special(s, cmd)
-            await s.exit_config()
+            await self._leave(s)
             res.status = "reverted"
             res.message += " The candidate config was discarded. Nothing changed on the device."
             return
         if s.mode == "config":
-            await s.exit_config()
+            await self._leave(s)
         if sf.get("abort"):
             steps = [await self._special(s, cmd) for cmd in sf["abort"]]
             bad = [m for st in steps if st.status == "error" for m in st.messages]
@@ -364,7 +393,7 @@ class _Change:
             try:
                 for cmd in self.safety["abort_config"]:
                     await self._special(s, cmd)
-                await s.exit_config()
+                await self._leave(s)
                 res.status = "reverted"
             except PatinaError:
                 pass
@@ -402,7 +431,7 @@ class _Change:
             if sf.get("confirm_config"):
                 self._record(await s.enter_config())
                 steps = [await self._special(s, c) for c in sf["confirm_config"]]
-                await s.exit_config()
+                await self._leave(s)
             else:
                 steps = [await self._special(s, c) for c in sf.get("confirm", [])]
             bad = [m for st in steps if st.status == "error" for m in st.messages]

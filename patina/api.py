@@ -979,6 +979,22 @@ def preview(core: Core, plan_id: int, items: list[dict], options: dict, title: s
             "errors": sum(1 for i in items if i["error"])}  # fmt: skip
 
 
+def new_plan(core: Core, user: dict, kind: str, title: str, opts: dict, payloads: dict[int, dict], items: list[dict]) -> dict:
+    """Store the plan and add the commands that Patina itself sends around the user's lines."""
+    pid = core.db.insert("plans", user_id=user["id"], created_at=time.time(), type=kind, title=title, options=json.dumps(opts),
+                         body=b"", device_count=len(payloads))  # fmt: skip
+    for item in items:
+        if pl := payloads.get(item["id"]):
+            d = core.device(item["id"])
+            drv = core.driver(d["platform"])
+            running = core.raw(d["running_id"]) if d["running_id"] else ""
+            spec = ops.ChangeSpec([], pl["mode"], opts["save"], opts["use_safety"], opts["revert_minutes"], name=f"patina-{pid}")
+            item["frame"] = pl["frame"] = ops.framing(drv, running, spec)
+            item["save_note"] = "" if item["frame"]["save"] else drv.data["save_note"]
+    core.db.update("plans", pid, body=core.vault.seal_text(json.dumps(payloads), "plan"))
+    return preview(core, pid, items, opts, title)
+
+
 @router.post("/plans/push")
 def plan_push(body: PushIn, user: Operator, core: C):
     """Work out exactly what each device would get. Nothing is sent. The result is stored, and only it can be run."""
@@ -1016,14 +1032,14 @@ def plan_push(body: PushIn, user: Operator, core: C):
         elif d["running_id"]:
             item["safety"] = ops.safety_status(drv, core.raw(d["running_id"]))
         else:
-            item["safety"] = {"active": False, "label": "Not known yet", "detail": "Patina has no backup of this device, so it cannot tell yet."}
+            item["error"] = "Patina has no backup of this device, so it cannot show exactly what would be sent. Back it up first."
+            item["units"] = []
+            continue
         payloads[did] = {"units": units, "mode": body.mode}
     opts = body.options.model_dump()
     opts["canary_ids"] = [i for i in opts["canary_ids"] if i in payloads]
     title = body.title or f"Push to {len(payloads)} device{'s' if len(payloads) != 1 else ''}"
-    pid = core.db.insert("plans", user_id=user["id"], created_at=time.time(), type="push", title=title, options=json.dumps(opts),
-                         body=core.vault.seal_text(json.dumps(payloads), "plan"), device_count=len(payloads))  # fmt: skip
-    return preview(core, pid, items, opts, title)
+    return new_plan(core, user, "push", title, opts, payloads, items)
 
 
 class RestoreIn(BaseModel):
@@ -1071,15 +1087,12 @@ async def plan_restore(body: RestoreIn, user: Operator, core: C, request: Reques
     opts = {**body.options.model_dump(), "canary_ids": []}
     when = time.strftime("%Y-%m-%d %H:%M", time.localtime(target["created_at"]))
     title = f"Restore {d['name']} to {when}"
-    pid = core.db.insert("plans", user_id=user["id"], created_at=time.time(), type="restore", title=title, options=json.dumps(opts),
-                         body=core.vault.seal_text(json.dumps({d["id"]: {"units": units, "mode": mode, "target_id": target["id"]}}), "plan"),
-                         device_count=1)  # fmt: skip
     item = {"id": d["id"], "name": d["name"], "host": d["host"], "platform": d["platform"], "error": "",
             "units": core.masker.mask(drv, "\n".join(units)).split("\n") if mode == "load" else [core.masker.mask(drv, u) for u in units],
             "warnings": [] if mode == "load" else warnings_for(core, d["platform"], units), "notes": notes,
             "safety": ops.safety_status(drv, now), "last_success": d["last_success"], "current_id": d["running_id"],
-            "target_id": target["id"]}  # fmt: skip
-    return preview(core, pid, [item], opts, title)
+            "target_id": target["id"], "load": mode == "load"}  # fmt: skip
+    return new_plan(core, user, "restore", title, opts, {d["id"]: {"units": units, "mode": mode, "target_id": target["id"]}}, [item])
 
 
 def own_plan(core: Core, pid: int, user: dict) -> dict:
@@ -1101,7 +1114,7 @@ def plan_reveal(pid: int, did: int, user: Operator, core: C):
 
 class RunIn(BaseModel):
     confirm_count: int
-    options: Rollout | None = None
+    save: bool | None = None  # The only choice left after the preview. Anything else would change what was shown.
 
 
 @router.post("/plans/{pid}/run")
@@ -1114,14 +1127,16 @@ async def plan_run(pid: int, body: RunIn, user: Operator, core: C, request: Requ
     if not core.db.run("UPDATE plans SET used=1 WHERE id=? AND used=0", pid):
         raise HTTPException(409, "This preview has already been run. Preview the change again to repeat it.")
     payloads = {int(k): v for k, v in json.loads(core.vault.unseal_text(p["body"], "plan")).items()}
-    opts = body.options.model_dump() if body.options else json.loads(p["options"])
+    opts = json.loads(p["options"])
+    if body.save is not None:
+        opts["save"] = body.save
     ids = [i for i in payloads if core.db.val("SELECT enabled FROM devices WHERE id=?", i)]
     canary = [i for i in opts["canary_ids"] if i in ids]
     rest = [i for i in ids if i not in canary]
     batches = {i: 0 for i in canary}
     size = opts["batch_size"]
     batches.update({i: 1 + n // size for n, i in enumerate(rest)})
-    opts.update(canary=bool(canary), parallel=min(size, int(core.db.setting("concurrency"))))
+    opts.update(name=f"patina-{pid}", canary=bool(canary), parallel=min(size, int(core.db.setting("concurrency"))))
     try:
         jid = request.app.state.jobs.create(p["type"], p["title"], [*canary, *rest], user["username"], opts, payloads, batches)
     except ValueError as exc:

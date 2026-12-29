@@ -9,6 +9,7 @@ prompts:
   config: '{host}#'
 paging: {disable: [set cli screen-length 0, set cli screen-width 0, set cli complete-on-space off], more: '---\(more[^\n]*\)---\s*$'}
 config_mode: {enter: configure exclusive, exit: exit configuration-mode}
+save_note: Junos keeps a commit after a reload, so there is nothing else to save.
 commands: {running: [show configuration], startup: []}
 complete: {method: balanced_braces, must_contain: ['(?m)^version \S', '(?m)^\s*host-name \S'], min_lines: 10}
 errors:

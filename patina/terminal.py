@@ -28,6 +28,22 @@ class CommandTracker:
         self.prompt = compile_re(rf"^(?:{modes})\s*(?P<cmd>\S.*)$")
         self.secret = compile_re(d.login["password"])
         self.line = ""
+        self.typed = ""
+
+    def input(self, text: str) -> None:
+        """Remember what was typed since the last key whose echo cannot be predicted (Tab, arrows, ? and so on)."""
+        for ch in text:
+            if ch in "\x7f\x08":
+                self.typed = self.typed[:-1]
+            elif ch.isprintable() and ch != "?":
+                self.typed = (self.typed + ch)[-12:]
+            else:
+                self.typed = ""
+
+    def caught_up(self) -> bool:
+        """True once the device has echoed what was typed, or is asking for a password, which it never echoes."""
+        shown = textproc.clean(self.line)
+        return shown.endswith(self.typed) or bool(self.secret.search(shown.strip(), timeout=RE_TIMEOUT))
 
     def output(self, text: str) -> None:
         self.line = (self.line + text)[-4000:]
@@ -103,15 +119,15 @@ async def bridge(ws: WebSocket, core: Core, device_id: int, user: dict, ip: str)
                 data = str(msg.get("d", ""))[:65536]
                 # A paste holds several lines. Each one is read back from the echo before the next is sent.
                 for piece in data.replace("\r\n", "\r").replace("\n", "\r").splitlines(keepends=True):
-                    if piece.endswith("\r") and len(piece) > 1:
-                        io.write(piece[:-1])
-                        note(tracker.enter() if await echoed(piece[:-1]) else "(a pasted line the device did not echo)")
+                    text = piece.removesuffix("\r")
+                    if text:
+                        tracker.input(text)
+                        io.write(text)
+                    if text != piece:
+                        # On a slow link, Enter gets here before the echo. Reading the line too early would cut the command short.
+                        note(tracker.enter() if await echoed() else "(input the device did not echo)")
+                        tracker.typed = ""
                         io.write("\r")
-                    elif piece == "\r":
-                        note(tracker.enter())
-                        io.write("\r")
-                    else:
-                        io.write(piece)
             elif kind == "resize":
                 io.resize(max(20, min(500, int(msg["cols"]))), max(5, min(300, int(msg["rows"]))))
             elif kind == "enable" and target.enable_password:
@@ -121,11 +137,10 @@ async def bridge(ws: WebSocket, core: Core, device_id: int, user: dict, ip: str)
                 core.db.audit(user["username"], "terminal.logging", d["name"], ip=ip, device_id=device_id,
                               detail="on" if state["log"] else "off")  # fmt: skip
 
-    async def echoed(text: str) -> bool:
-        """Wait for the device to show the pasted text. Only what it shows is ever written to the audit log."""
-        tail = text.strip()[-12:]
-        for _ in range(60):
-            if not tail or tail in textproc.clean(tracker.line):
+    async def echoed() -> bool:
+        """Wait for the device to show what was typed. Only what it shows is ever written to the audit log."""
+        for _ in range(100):
+            if tracker.caught_up():
                 return True
             await asyncio.sleep(0.02)
         return False

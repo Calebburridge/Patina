@@ -1,9 +1,9 @@
 import { h, render, Fragment } from "../vendor/preact.mjs";
-import { useState, useEffect, useRef, useCallback, useMemo } from "../vendor/hooks.mjs";
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from "../vendor/hooks.mjs";
 import htm from "../vendor/htm.mjs";
 
 export const html = htm.bind(h);
-export { h, render, Fragment, useState, useEffect, useRef, useCallback, useMemo };
+export { h, render, Fragment, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo };
 
 export const app = { state: null, listeners: new Set(), plan: null };
 export const can = (role) => ({ viewer: 0, operator: 1, admin: 2 })[app.state?.user?.role] >= { viewer: 0, operator: 1, admin: 2 }[role];
@@ -137,7 +137,8 @@ export const Seg = ({ value, onChange, options, label }) => html`<div class="seg
 
 export function Modal({ title, onClose, size = "", children }) {
   const box = useRef(), last = useRef(document.activeElement);
-  useEffect(() => {
+  // A layout effect, so that Escape works from the moment the dialog is on screen.
+  useLayoutEffect(() => {
     (box.current.querySelector("[autofocus]") || box.current.querySelector(".body input, .body select, .body textarea, .body button, footer button") || box.current).focus();
     const f = (e) => {
       if (e.key === "Escape") { e.stopPropagation(); onClose(); }

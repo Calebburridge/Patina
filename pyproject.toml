@@ -19,7 +19,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-asyncio>=0.25", "ruff>=0.9", "playwright>=1.50", "pip-audit>=2.7"]
+dev = ["pytest>=8", "pytest-asyncio>=0.25", "pytest-xdist>=3.6", "ruff>=0.9", "playwright>=1.50", "pip-audit>=2.7"]
 
 [project.scripts]
 patina = "patina.__main__:main"

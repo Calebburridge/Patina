@@ -24,6 +24,7 @@ config_mode: {enter: configure terminal, exit: end}
 commands: {running: [show running-config], startup: []}
 complete: {method: double_read, must_contain: [], min_lines: 5}
 save: null
+save_note: Patina knows no command that saves the startup config on this platform.
 errors: []
 warnings: []
 capture_errors:

@@ -40,6 +40,9 @@ code, pre, .mono { font-family: var(--mono); font-size: 12.5px; font-variant-lig
 .stack { display: grid; gap: 12px; } .stack.tight { gap: 6px; } .right { margin-left: auto; }
 .clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+.around { display: grid; grid-template-columns: 190px 1fr; gap: 12px; padding: 7px 14px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--ink2); }
+.around code { white-space: pre-wrap; overflow-wrap: anywhere; background: none; padding: 0; }
+@media (max-width: 760px) { .around { grid-template-columns: 1fr; gap: 2px; } }
 /* shell */
 .shell { display: grid; grid-template-columns: 196px minmax(0, 1fr); height: 100%; }
 .rail { background: var(--rail); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 14px 0 10px; overflow-y: auto; }

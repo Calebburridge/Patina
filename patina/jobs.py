@@ -345,7 +345,12 @@ class JobEngine:
                                        "longer fit. Preview the restore again."}  # fmt: skip
         spec = ops.ChangeSpec(units, mode, bool(opts.get("save")), bool(opts.get("use_safety", True)),
                               int(opts.get("revert_minutes", 5)), bool(opts.get("stop_on_error", True)),
-                              bool(opts.get("answer_prompts")), f"patina-{job['id']}")  # fmt: skip
+                              bool(opts.get("answer_prompts")), opts.get("name", f"patina-{job['id']}"))  # fmt: skip
+
+        if payload.get("frame") and {**ops.framing(drv, running, spec), "save": 0} != {**payload["frame"], "save": 0}:
+            return {**out, "status": "skipped", "kind": "stale",
+                    "message": "Skipped. The device's safety net is not what the preview showed, because its config changed "
+                               "since then. Preview the change again."}  # fmt: skip
 
         async def connect():
             s = core.session(d)

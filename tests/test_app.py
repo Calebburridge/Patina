@@ -123,6 +123,7 @@ async def test_push_then_restore_through_the_api(make_app, kind):
 
 async def test_variables_per_device_and_missing_ones(make_app):
     a = await make_app("ios", "ios", "ios")
+    await a.backup()
     n = list(a.ids)
     g = (await a.admin.post("/groups", json={"name": "G", "vars": {"ntp": "10.0.0.2"}})).json()["id"]
     await a.admin.post("/devices/bulk", json={"ids": [a.ids[n[1]]], "action": "group", "value": g})
@@ -137,6 +138,7 @@ async def test_variables_per_device_and_missing_ones(make_app):
 
 async def test_run_needs_the_exact_count_and_runs_once(make_app):
     a = await make_app("ios", "ios")
+    await a.backup()
     p = await a.plan(a.ids, "ntp server 10.9.9.9")
     url = f"/plans/{p['id']}/run"
     r = await a.admin.post(url, json={"confirm_count": 1})
@@ -153,6 +155,7 @@ async def test_run_needs_the_exact_count_and_runs_once(make_app):
 
 async def test_bad_line_is_reported_and_threshold_stops_the_rest(make_app):
     a = await make_app(*["ios"] * 5)
+    await a.backup()
     job = await a.push(a.ids, "ntp server 10.9.9.9\nbogus nonsense here", options={"batch_size": 2, "stop_after": 1})
     assert job["status"] == "stopped" and job["counts"]["cancelled"] == 3 and "reached the limit" in job["message"]
     bad = [d for d in job["devices"] if d["status"] != "cancelled"]
@@ -161,6 +164,7 @@ async def test_bad_line_is_reported_and_threshold_stops_the_rest(make_app):
 
 async def test_canary_pauses_then_continues(make_app):
     a = await make_app("ios", "ios", "ios")
+    await a.backup()
     n = list(a.ids)
     p = await a.plan(n, "ntp server 10.9.9.9", options={"canary_ids": [a.ids[n[2]]]})
     jid = await a.run(p, wait=False)
@@ -176,6 +180,7 @@ async def test_canary_pauses_then_continues(make_app):
 
 async def test_failed_canary_protects_everyone_else(make_app):
     a = await make_app("ios", "ios", "ios")
+    await a.backup()
     n = list(a.ids)
     a.lab[n[0]].fault = "drop_on_config"
     job = await a.push(n, "ntp server 10.1.1.1\nntp server 10.1.1.2\nntp server 10.1.1.3\nntp server 10.1.1.4",
@@ -262,6 +267,7 @@ async def test_cancel_a_backup(make_app):
 
 async def test_two_jobs_on_one_device_take_turns(make_app):
     a = await make_app("ios")
+    await a.backup()
     plans = [await a.plan(a.ids, f"ntp server 10.9.9.{i}") for i in range(4)]
     jobs = await asyncio.gather(*(a.run(p) for p in plans), a.backup())
     assert all(j["status"] == "ok" for j in jobs), [j["devices"][0]["message"] for j in jobs]
@@ -514,12 +520,15 @@ async def test_terminal_session_audit_and_log(make_app, kind):
         await t.type("show ver")
         await t.type("sion\r")
         await t.until(n + "#")
+        for ch in "show ip interface brief\r":  # Faster than any echo.
+            await t.type(ch)
+        await t.until("GigabitEthernet") if kind == "ios" else await asyncio.sleep(0.5)
         await t.type("terminal length 0\nshow clock\n")
         await asyncio.sleep(0.5)
     await asyncio.sleep(0.5)
     rows = (await a.admin.get("/audit?action=terminal")).json()["items"]
     cmds = [json.loads(r["detail"]) if r["detail"].startswith('"') else r["detail"] for r in rows if r["action"] == "terminal.command"]
-    assert cmds[::-1][:2] == ["enable", "show version"] and "terminal length 0" in cmds, cmds
+    assert cmds[::-1][:2] == ["enable", "show version"] and {"terminal length 0", "show clock", "show ip interface brief"} <= set(cmds), cmds
     log = (await a.admin.get(f"/terminals/{(await a.admin.get('/terminals')).json()[0]['id']}/log")).json()["text"]
     assert "show version" in log
     assert not any(s in log + json.dumps(rows) for s in SIM_SECRETS)
@@ -700,3 +709,41 @@ async def test_noise_filters_can_be_switched(make_app):
     assert not next(x["enabled"] for x in f["builtin"] if x["pattern"] == pat and x["platform"] == "cisco_ios")
     r = await a.admin.post("/filters", json={"pattern": ".*"})
     assert r.status_code == 422 and "ordinary config" in r.json()["detail"]
+
+
+@pytest.mark.parametrize("save", [False, True])
+@pytest.mark.parametrize("kind", ALL_KINDS)
+async def test_the_preview_shows_every_command_that_is_sent(make_app, kind, save):
+    """Not only the user's lines: also the safety timer, the commit, the confirmation and the save."""
+    from test_devices import GOOD
+
+    a = await make_app(kind)
+    (n,) = a.ids
+    await a.backup()
+    plan = await a.plan([n], GOOD[kind][0], options={"save": save})
+    d = plan["devices"][0]
+    f = d["frame"]
+    r = await a.run(plan)
+    jd = r["devices"][0]
+    assert jd["status"] == "ok", jd
+    detail = (await a.admin.get(f"/jobs/{r['id']}/devices/{jd['id']}")).json()
+    sent = [s[0] for s in detail["result"]["steps"]]
+    assert sent == [*f["before"], *d["units"], *f["after"], *f["confirm"], *(f["save"] if save else [])]
+
+
+async def test_a_push_is_skipped_when_the_safety_net_changed_after_the_preview(make_app):
+    a = await make_app("iosxe")
+    (n,) = a.ids
+    await a.backup()
+    plan = await a.plan([n], "ntp server 10.9.9.9")
+    assert any("revert timer" in c for c in plan["devices"][0]["frame"]["before"])
+    before = await a.push([n], "no archive")
+    assert before["devices"][0]["status"] == "ok", before
+    r = await a.run(plan)
+    assert r["devices"][0]["status"] == "skipped" and "safety net" in r["devices"][0]["message"]
+
+
+async def test_a_push_needs_a_backup_to_show_what_would_be_sent(make_app):
+    a = await make_app("ios")
+    plan = await a.plan(list(a.ids), "ntp server 10.9.9.9")
+    assert plan["device_count"] == 0 and "Back it up first" in plan["devices"][0]["error"]

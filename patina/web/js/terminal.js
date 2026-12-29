@@ -1,4 +1,4 @@
-import { html, useState, useEffect, useRef, useApi, useDebounced, qs, platform, Input, Modal, Empty, go, api, act, Load, can, Time } from "./lib.js";
+import { html, useState, useEffect, useLayoutEffect, useRef, useApi, useDebounced, qs, platform, Input, Modal, Empty, go, api, act, Load, can, Time } from "./lib.js";
 import { Terminal } from "../vendor/xterm.mjs";
 import { FitAddon } from "../vendor/addon-fit.mjs";
 import { SearchAddon } from "../vendor/addon-search.mjs";
@@ -33,7 +33,7 @@ function Session({ s, shown, update }) {
     t.current = { term, refit, send, find, ws }; s.api = t.current;
     return () => { ro.disconnect(); ws.onclose = null; ws.close(); term.dispose(); };
   }, []);
-  useEffect(() => { if (shown) { t.current.refit?.(); t.current.term?.focus(); } }, [shown]);
+  useLayoutEffect(() => { if (shown) { t.current.refit?.(); t.current.term?.focus(); } }, [shown]);
   return html`<div class="tbox" style=${shown ? "" : "display:none"} ref=${box}></div>`;
 }
 
