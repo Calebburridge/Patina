@@ -538,5 +538,5 @@ Installed from PyPI by the start script, not shipped in this repository. Version
 | uvicorn | 0.58.0 | BSD-3-Clause |
 | websockets | 17.4 | BSD-3-Clause |
 
-AsyncSSH is offered under EPL-2.0 or GPL-2.0-or-later. Patina uses it unmodified under EPL-2.0. Its source is at
+AsyncSSH is offered under EPL-2.0 or GPL-2.0-or-later. Patina uses it unmodified under GPL-2.0-or-later. Its source is at
 https://github.com/ronf/asyncssh.

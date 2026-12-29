@@ -3,7 +3,7 @@ name = "patina-ncm"
 version = "1.0.0"
 description = "A multi-vendor network configuration manager"
 readme = "README.md"
-license = "MIT"
+license = "AGPL-3.0-only"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 requires-python = ">=3.12"
 dependencies = [

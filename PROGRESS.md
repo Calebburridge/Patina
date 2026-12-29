@@ -34,5 +34,5 @@ Re-read this and CLAUDE.md after any break.
 - [x] 1.0 merged into `main` (pull request 1)
 - [x] Credential hardening: key in the system's keystore, passwords decrypted only for the login and wiped, SSH keys preferred,
       recovery file (merged, pull request 2)
-- [x] Feedback on the demo (branch `build/feedback-1`): navy and copper theme, company logo and name, backup pie, changes list, health
+- [x] Feedback on the demo (merged, pull request 3): navy and copper theme, company logo and name, backup pie, changes list, health
       bars, New job, compliance frameworks

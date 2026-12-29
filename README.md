@@ -144,4 +144,5 @@ see [Adding a platform](docs/ADDING_A_PLATFORM.md).
 
 ## License
 
-[MIT](LICENSE). Third-party parts are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[GNU Affero General Public License, version 3](LICENSE). If you change Patina and let others use it over a network, you must offer
+them your source code. Third-party parts are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
