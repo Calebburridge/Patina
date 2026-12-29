@@ -1,0 +1,60 @@
+name: hpe_comware
+label: HPE Comware
+vendor: HPE
+extends: _base
+host_pattern: '[A-Za-z0-9][\w.\-]*'
+prompts:
+  user: '<{host}>'
+  privileged: '<{host}>'
+  config: '\[[~*]?{host}[^\]\n]{0,60}\]'
+paging: {disable: [screen-length disable], more: '-{2,}\s*More\s*-{2,}\s*$'}
+config_mode: {enter: system-view, exit: return}
+commands: {running: [display current-configuration], startup: [display saved-configuration]}
+complete: {method: end_marker, end: '^return\s*$', must_contain: ['(?m)^\s*sysname \S', '(?m)^\s*version '], min_lines: 10}
+save: {command: save force, expect: '(?i)success', timeout: 120}
+errors:
+  - '(?i)^\s*% ?(?:unrecognized|incomplete|ambiguous|wrong|too many|unknown)'
+  - '(?i)^\s*(?:error|permission denied|the \S+ (?:does not exist|failed))'
+capture_errors+: ['(?i)^\s*% ?(?:unrecognized|incomplete)', '(?i)^permission denied']
+warnings: ['(?i)^\s*(?:warning|info|%)']
+noise: ['^\s*#\s*$']
+secrets:
+  - '^\s*password (?:hash|cipher|simple) (?P<secret>\S+)'
+  - '^\s*super password.*(?:hash|cipher|simple) (?P<secret>\S+)'
+  - '^\s*snmp-agent community (?:read|write)(?: (?:cipher|simple))? (?P<secret>\S+)'
+  - '^\s*snmp-agent usm-user .*authentication-mode \S+ (?P<secret>\S+)'
+  - '^\s*snmp-agent usm-user .*privacy-mode \S+ (?P<secret>\S+)'
+  - '^\s*(?:primary|secondary|key) (?:authentication|accounting|authorization).*?(?:cipher|simple) (?P<secret>\S+)'
+  - '^\s*pre-shared-key .*?(?:cipher|simple) (?P<secret>\S+)'
+  - '^\s*peer \S+ password (?:cipher|simple) (?P<secret>\S+)'
+facts:
+  command: display version
+  version: '(?i)Comware Software, Version ([^\s,]+)'
+  model: '(?m)^HPE? (\S.*?) uptime is'
+  serial: ''
+detect: ['Comware (?:Platform )?Software']
+detect_command: display version
+dangerous+:
+  - '^\s*undo (?:ip address|vlan|interface|irf|ssh server|local-user)\b'
+  - '^\s*(?:shutdown|irf|reset saved-configuration)\b'
+multiline:
+  - {start: '^\s*header \S+ (?P<delim>[^\w\s])', end: delim}
+safety:
+  kind: timed_revert
+  label: Commit delay with automatic rollback
+  detail: 'The device returns to its earlier config unless Patina logs in again and runs "configuration commit" in time. Needs Comware 7.'
+  after_enter: ['configuration commit delay {minutes}']
+  confirm_config: [{command: configuration commit, reject: '(?i)(?:no .*(?:delay|commit)|not (?:in effect|configured|exist))'}]
+  abort_waits: true
+restore:
+  method: delta
+  negate: 'undo '
+  section_exit: quit
+  overwrite:
+    - '^(sysname|description|ip address|name|port access vlan|port link-type|port trunk pvid|mtu|speed|duplex|clock timezone|super password|password|idle-timeout|snmp-agent sys-info \S+)\b'
+  ordered: []
+  no_remove: ['^interface (?!Vlan-interface|LoopBack|Bridge-Aggregation)', '^version ', '^vlan 1$', '^line ', '^user-interface ', '^irf ']
+  skip: ['^\s*#', '^\s*return\s*$', '^\s*version ']
+  strip_indent_top: true
+syslog_change: '(?:CFGMAN/5/CFGMAN_CFGCHANGED|SHELL/5/SHELL_CMD.*system-view)'
+comment: '^\s*#'

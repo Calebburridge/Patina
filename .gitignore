@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# Never commit data from a running Patina
+*.db
+*.db-*
+*.key
+/data/
+/demo/
+*.log
+.env

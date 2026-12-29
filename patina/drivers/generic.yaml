@@ -1,0 +1,19 @@
+name: generic
+label: Generic CLI device
+vendor: Other
+extends: _base
+prompts:
+  user: '[<\[]?{host}[>$%]'
+  privileged: '[<\[]?{host}(?:[#\]]|(?<=.)[>$%])'
+  config: '\[?{host}(?:\([^)\n]{1,60}\)|[^\]\n]{0,60})[#\]]'
+paging: {disable: [terminal length 0]}
+paging_optional: true
+complete: {method: double_read, must_contain: [], min_lines: 3}
+errors:
+  - '(?i)^\s*%? ?(?:invalid|incomplete|ambiguous|unrecognized|unknown command|syntax error|error\b)'
+warnings: ['^\s*%', '(?i)^\s*warning']
+noise: ['(?i)^\S{0,3}\s*(?:last (?:configuration )?change|current configuration : )']
+secrets:
+  - '(?i)^.*\b(?:password|secret|community|passphrase|key)(?: \d+)? (?P<secret>\S+)'
+safety: {kind: none, label: Unknown platform, detail: Patina does not know a rollback method for this device. Treat every line as taking effect at once.}
+notes: 'Sends "show running-config" and expects a common prompt. Use it to try an unlisted device, then write a driver for it. Restore is not available.'

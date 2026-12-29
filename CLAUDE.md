@@ -1,0 +1,25 @@
+# Patina: notes for whoever works on this repo
+
+Patina is a multi-vendor network configuration manager. Python 3.12+, FastAPI, SQLite, AsyncSSH.
+The UI is Preact + htm, shipped as plain files with no build step.
+
+## Commands
+
+- Run the demo: `patina.cmd demo` (Windows) or `./patina.sh demo` (Linux/WSL)
+- Tests: `python -m pytest -n 8`. Add `-m scale` for the 500-device test and `-m ui` for browser tests
+- Lint: `ruff check .`
+
+## Rules
+
+- **Never connect to anything but the simulator** (127.x addresses) while developing or testing.
+- `patina_sim` must never import from `patina`. Shared patterns would make the tests prove nothing.
+- Platform differences belong in `patina/drivers/*.yaml`, not in Python.
+- A capture that is not proven complete is a failure. Never store it, never soften that check.
+- Never report a push as successful without parsing the output for errors and logging in again.
+- Whatever will be sent to a device must be shown in the preview first, exactly.
+- Secrets go through `vault.py`. Mask configs with `Masker` before they leave the API, unless an operator
+  asks to reveal them, which is audited.
+- User-supplied regexes always run with a timeout (`regex` module, `RE_TIMEOUT`).
+- `patina/web/vendor` holds third-party files. Update `THIRD_PARTY_NOTICES.md` with them.
+- The repo uses Git's SHA-256 object format. `actions/checkout` must be v6.1 or later.
+- Record ambiguous calls in `DECISIONS.md`. Keep `PROGRESS.md` current.

@@ -1,0 +1,64 @@
+name: cisco_nxos
+label: Cisco NX-OS
+vendor: Cisco
+extends: _base
+enable: {command: enable, password: '(?i)password:\s*$', failure: '(?i)(?:% ?access denied|% ?bad secrets)'}
+paging: {disable: [terminal length 0, terminal width 511]}
+commands: {running: [show running-config], startup: [show startup-config]}
+complete: {method: double_read, must_contain: ['(?m)^version \S', '(?m)^(?:hostname|switchname) \S'], min_lines: 10}
+save: {command: copy running-config startup-config, expect: '(?i)copy complete', timeout: 180}
+errors:
+  - '(?i)^\s*% ?(?:invalid|incomplete|ambiguous|unrecognized|permission denied|cannot|error)'
+  - '(?i)^\s*(?:error|syntax error)\b\s*:?'
+  - '(?i)^\s*%.*(?:failed|rejected|not allowed|denied)'
+warnings: ['^\s*%', '(?i)^warning:']
+noise:
+  - '^!Time: '
+  - '^!Command: '
+  - '^!(?:Running|Startup) configuration last (?:done|saved) (?:at|by)'
+  - '^!No configuration change since last restart'
+secrets:
+  - '^\s*username \S+ password(?: \d+)? (?P<secret>\S+)'
+  - '^\s*snmp-server community (?P<secret>\S+)'
+  - '^\s*snmp-server user \S+(?: \S+)? auth \S+ (?P<secret>\S+)'
+  - '^\s*snmp-server user .* priv(?: aes-128)? (?P<secret>\S+)'
+  - '^\s*snmp-server host \S+ (?:traps |informs )?version (?:1|2c) (?P<secret>\S+)'
+  - '^\s*(?:tacacs|radius)-server .*?key(?: \d+)? (?P<secret>\S+)'
+  - '^\s*key-string(?: \d+)? (?P<secret>\S+)'
+  - '^\s*password(?: \d+)? (?P<secret>\S+)'
+  - '^\s*ntp authentication-key \d+ md5 (?P<secret>\S+)'
+  - '^\s*authentication (?:md5 key-string|text) (?P<secret>\S+)'
+facts:
+  command: show version
+  version: '(?:NXOS|system):\s+version (\S+)'
+  model: '(?im)^\s*cisco (Nexus\d\S* \S+)'
+  serial: 'Processor Board ID (\S+)'
+detect: ['Nexus Operating System', 'NX-OS']
+dangerous+:
+  - '^\s*no feature\b'
+  - '^\s*(?:shutdown|no ip address)\b'
+  - '^\s*switchport trunk allowed vlan \d'
+  - '^\s*(?:no )?vpc domain'
+multiline:
+  - {start: '^\s*banner motd (?P<delim>\S)', end: delim}
+safety:
+  kind: checkpoint
+  label: Checkpoint with rollback on error
+  detail: Patina takes a device checkpoint first and rolls back to it if a command is rejected. There is no timer. If the change cuts off management access, the device will not undo it by itself.
+  before: ['checkpoint {name}']
+  abort: ['rollback running-config checkpoint {name}']
+  confirm: ['no checkpoint {name}']
+restore:
+  method: delta
+  negate: 'no '
+  section_exit: exit
+  overwrite:
+    - '^(hostname|switchname|description|ip domain-name|mtu|bandwidth|speed|duplex|name)\b'
+    - '^(ip address)(?! .* secondary)\b'
+    - '^(switchport (?:mode|access vlan|trunk native vlan|trunk allowed vlan(?! add)))\b'
+    - '^(username \S+ password)\b'
+    - '^(banner motd|exec-timeout|spanning-tree mode|logging level \S+|clock timezone|snmp-server location|snmp-server contact)\b'
+  ordered: []
+  no_remove: ['^interface (?:Ethernet|mgmt)', '^line ', '^version ', '^vdc ', '^boot ']
+  skip: ['^\s*!', '^\s*$', '^version ']
+syslog_change: '%VSHD-5-VSHD_SYSLOG_CONFIG_I'

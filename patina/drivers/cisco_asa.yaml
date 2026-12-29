@@ -1,0 +1,56 @@
+name: cisco_asa
+label: Cisco ASA
+vendor: Cisco
+extends: _base
+enable: {command: enable, password: '(?i)password:\s*$', failure: '(?i)(?:invalid password|access denied)'}
+paging: {disable: [terminal pager 0]}
+# "show running-config" hides pre-shared keys as *****, which cannot be restored.
+commands: {running: ['more system:running-config', show running-config], startup: ['more nvram:startup-config', show startup-config]}
+complete: {method: end_marker, end: '^: end\s*$', must_contain: ['(?m)^ASA Version ', '(?m)^hostname \S'], min_lines: 10}
+save: {command: write memory, expect: '\[OK\]'}
+errors:
+  - '^\s*ERROR:'
+  - '(?i)^\s*% ?(?:invalid|incomplete|ambiguous|unrecognized)'
+  - '(?i)^command authorization failed'
+warnings: ['^\s*WARNING:', '^\s*INFO:']
+noise:
+  - '^: Saved\s*$'
+  - '^: Written by '
+  - '^:\s*$'
+  - '^Cryptochecksum:'
+  - '^: Serial Number:'
+  - '^: Hardware:'
+secrets:
+  - '^\s*(?:enable password|passwd) (?P<secret>\S+)'
+  - '^\s*username \S+ password (?P<secret>\S+)'
+  - '^\s*(?:ikev[12] )?(?:remote-authentication |local-authentication )?pre-shared-key (?P<secret>\S+)'
+  - '^\s*key (?P<secret>\S+)\s*$'
+  - '^\s*snmp-server community (?P<secret>\S+)'
+  - '^\s*snmp-server host \S+ \S+ community (?P<secret>\S+)'
+  - '^\s*failover (?:ipsec pre-shared-)?key (?P<secret>\S+)'
+  - '^\s*ldap-login-password (?P<secret>\S+)'
+facts:
+  command: show version
+  version: 'Software Version (\S+)'
+  model: '(?m)^Hardware:\s+([^,\s]+)'
+  serial: 'Serial Number: (\S+)'
+detect: ['Cisco Adaptive Security Appliance']
+dangerous+:
+  - '^\s*(?:no|clear configure) (?:access-group|access-list|route|nat|interface|crypto map)'
+  - '^\s*clear configure all'
+  - '^\s*(?:shutdown|no nameif|no failover)\b'
+safety: {kind: none, label: No built-in rollback on ASA, detail: 'Each line takes effect at once. If a change cuts off access and was not saved, reloading the ASA returns it to the startup config.'}
+restore:
+  method: delta
+  negate: 'no '
+  section_exit: exit
+  overwrite:
+    - '^(hostname|domain-name|description|nameif|security-level|ip address|enable password|passwd|speed|duplex|mtu \S+)\b'
+    - '^(username \S+ password)\b'
+    - '^(ssh timeout|telnet timeout|console timeout|logging (?:buffered|trap|asdm))\b'
+  ordered: []
+  ordered_prefix: ['^(access-list \S+) ']
+  no_remove: ['^interface (?!.*\.\d)', '^ASA Version']
+  skip: ['^\s*!', '^:', '^Cryptochecksum', '^ASA Version', '^names$']
+syslog_change: '%ASA-5-111(?:008|010)|%ASA-5-111005'
+comment: '^\s*[!:]'

@@ -1,0 +1,79 @@
+name: cisco_ios
+label: Cisco IOS
+vendor: Cisco
+extends: _base
+enable: {command: enable, username: '(?i)username:\s*$', password: '(?i)password:\s*$', failure: '(?i)(?:% ?(?:access denied|bad (?:secrets|passwords))|% ?error in authentication)'}
+paging: {disable: [terminal length 0, terminal width 511]}
+commands: {running: [show running-config], startup: [show startup-config]}
+complete: {method: end_marker, end: '^end\s*$', must_contain: ['(?m)^hostname \S', '(?m)^version \d'], min_lines: 10}
+save: {command: write memory, expect: '\[OK\]'}
+errors:
+  - '(?i)^\s*% ?(?:invalid|incomplete|ambiguous|unrecognized|unknown|bad|cannot|can not|error|not\b)'
+  - '(?i)^\s*%.*(?:failed|rejected|not allowed|denied|overlaps|does not exist|not supported|not a valid)'
+  - '(?i)^command (?:rejected|authorization failed)'
+warnings: ['^\s*%']
+strip: ['^Building configuration\.\.\.', '^Using \d+ out of \d+ bytes']
+noise:
+  - '^Current configuration ?: \d+ bytes'
+  - '^! Last configuration change at '
+  - '^! NVRAM config last updated at '
+  - '^! No configuration change since last restart'
+  - '^ntp clock-period \d+'
+secrets:
+  - '^\s*enable (?:secret|password)(?: level \d+)?(?: \d+)? (?P<secret>\S+)'
+  - '^\s*username \S+.*? (?:secret|password)(?: \d+)? (?P<secret>\S+)'
+  - '^\s*snmp-server community (?P<secret>\S+)'
+  - '^\s*snmp-server host \S+(?: vrf \S+)?(?: (?:traps|informs))?(?: version (?:1|2c))? (?P<secret>(?!version|vrf)\S+)'
+  - '^\s*snmp-server user \S+ \S+.* auth (?:md5|sha\S*) (?P<secret>\S+)'
+  - '^\s*snmp-server user .* priv (?:aes|des|3des)(?: \d+)? (?P<secret>\S+)'
+  - '^\s*(?:tacacs|radius)-server .*?key(?: \d+)? (?P<secret>\S+)'
+  - '^\s*(?:server-)?key(?: \d+)? (?P<secret>\S+)\s*$'
+  - '^\s*key-string(?: \d+)? (?P<secret>\S+)'
+  - '^\s*(?:ip ospf|ip ospf message-digest-key \d+|ip ospf authentication-key) ?(?:md5|authentication-key)?(?: \d+)? (?P<secret>(?!network|cost|priority|area|hello|dead|mtu|authentication|\d+ area)\S+)$'
+  - '^\s*neighbor \S+ password(?: \d+)? (?P<secret>\S+)'
+  - '^\s*password(?: \d+)? (?P<secret>\S+)'
+  - '^\s*crypto isakmp key(?: \d+)? (?P<secret>\S+)'
+  - '^\s*pre-shared-key(?: (?:local|remote))?(?: \d+)? (?P<secret>\S+)'
+  - '^\s*ntp authentication-key \d+ \S+ (?P<secret>\S+)'
+  - '^\s*standby \d+ authentication(?: md5 key-string)?(?: \d+)? (?P<secret>\S+)'
+  - '^\s*(?:ppp chap|ppp pap .*) password(?: \d+)? (?P<secret>\S+)'
+facts:
+  command: show version
+  version: 'Version ([^\s,]+)'
+  model: '(?im)^cisco (\S+) .*(?:processor|bytes of memory)'
+  serial: '(?m)^(?:Processor board ID|System Serial Number\s*:) *(\S+)'
+detect: ['Cisco IOS Software', 'Cisco Internetwork Operating System']
+dangerous+:
+  - '^\s*no ip routing\b'
+  - '^\s*(?:shutdown|no ip address|no switchport trunk)\b'
+  - '^\s*switchport trunk allowed vlan \d'
+  - '^\s*(?:aaa new-model|no aaa new-model|no username|no line vty|crypto key zeroize)'
+multiline:
+  - {start: '^\s*banner \S+ (?P<delim>\^C|\S)', end: delim}
+  - {start: '^\s*certificate \S+', end: '^\s*quit\s*$'}
+safety:
+  kind: timed_revert
+  label: Timed revert (configure revert timer)
+  detail: The device undoes the change by itself unless Patina logs in again and confirms it. Behaviour varies between IOS releases, so test it on one device first.
+  requires: '(?m)^archive\n(?: .*\n)*? path \S+'
+  requires_hint: 'This device has no "archive" section with a "path", which the revert timer needs. The change will be made without a safety net.'
+  enter: 'configure terminal revert timer {minutes}'
+  confirm: [{command: configure confirm, reject: '(?i)no rollback confirmed change pending'}]
+  abort: [configure revert now]
+restore:
+  method: delta
+  negate: 'no '
+  section_exit: exit
+  overwrite:
+    - '^(hostname|description|ip domain[ -]name|ip default-gateway|version|mtu|bandwidth|duplex|speed|encapsulation dot1Q)\b'
+    - '^(ip address)(?! .* secondary)\b'
+    - '^(switchport (?:mode|access vlan|voice vlan|trunk native vlan|trunk allowed vlan(?! add)))\b'
+    - '^(enable (?:secret|password))\b'
+    - '^(username \S+)\b'
+    - '^(clock timezone|logging buffered|logging trap|logging source-interface|ntp source|exec-timeout|transport input|transport output|spanning-tree mode|name|vtp mode|snmp-server location|snmp-server contact)\b'
+    - '^(banner \S+)\b'
+  ordered: ['^ip access-list (?:standard|extended) ']
+  no_remove: ['^interface (?!Vlan|Loopback|Tunnel|Port-channel)', '^line ', '^version ', '^boot-', '^end$', '^vlan internal', '^crypto pki ', '^control-plane', '^redundancy']
+  skip: ['^\s*!', '^Current configuration', '^end\s*$', '^ntp clock-period']
+syslog_change: '%SYS-5-CONFIG_I'
+startup_ignore_sections: ['^crypto pki certificate chain']

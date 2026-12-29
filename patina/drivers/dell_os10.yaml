@@ -1,0 +1,50 @@
+name: dell_os10
+label: Dell SmartFabric OS10
+vendor: Dell
+extends: _base
+enable: null
+paging: {disable: [terminal length 0], more: '--More--[^\n]*$'}
+commands: {running: [show running-configuration], startup: [show startup-configuration]}
+complete: {method: double_read, must_contain: ['(?m)^! Version ', '(?m)^hostname \S'], min_lines: 8}
+save: {command: write memory}
+errors:
+  - '(?i)^\s*% ?error\b'
+  - '(?i)^\s*% ?(?:invalid|incomplete|ambiguous|unrecognized)'
+warnings: ['(?i)^\s*%? ?warning']
+noise:
+  - '^! Last configuration change at '
+secrets:
+  - '^\s*(?:username|system-user) \S+ password (?P<secret>\S+)'
+  - '^\s*snmp-server community (?P<secret>\S+)'
+  - '^\s*snmp-server host \S+ .*version (?:1|2c) (?P<secret>\S+)'
+  - '^\s*(?:tacacs|radius)-server .*?key(?: 9)? (?P<secret>\S+)'
+  - '^\s*password(?: 9)? (?P<secret>\S+)'
+facts:
+  command: show version
+  version: 'OS Version:\s*(\S+)'
+  model: 'System Type:\s*(\S+)'
+  serial: ''
+detect: ['Dell (?:EMC )?(?:SmartFabric )?(?:Networking )?OS10', 'SmartFabric OS10']
+dangerous+:
+  - '^\s*(?:shutdown|no ip address|no vlt-domain|no interface vlan)\b'
+  - '^\s*switchport trunk allowed vlan \d'
+multiline:
+  - {start: '^\s*banner \S+ (?P<delim>\S)', end: delim}
+safety:
+  kind: transaction
+  label: Transaction, committed only if every line is accepted
+  detail: Changes collect in a candidate config, which Patina discards if a line is rejected. There is no timer. If a committed change cuts off management access, the device will not undo it by itself.
+  staged: true
+  before: [start transaction]
+  commit_exec: [{command: commit, timeout: 120}]
+  abort: [discard]
+restore:
+  method: delta
+  negate: 'no '
+  section_exit: exit
+  overwrite:
+    - '^(hostname|description|mtu|ip address|name|speed|duplex|switchport (?:mode|access vlan)|clock timezone|exec-timeout|username \S+)\b'
+  ordered: []
+  no_remove: ['^interface (?:ethernet|mgmt)', '^interface vlan1$', '^! Version', '^interface breakout', '^iscsi']
+  skip: ['^\s*!', '^\s*$']
+syslog_change: '(?i)(?:%Dell.*(?:CONFIG|config).*(?:change|commit)|MGMT_CLISH.*configure)'
