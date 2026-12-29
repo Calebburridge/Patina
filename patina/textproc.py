@@ -175,6 +175,21 @@ class Masker:
     def mask(self, driver: Driver, text: str) -> str:
         return "\n".join(self.mask_line(driver, ln) for ln in text.split("\n"))
 
+    def scrub(self, driver: Driver, text: str, units: list[str]) -> str:
+        """Mask a message that may quote part of what was sent, such as a rejected line. The quote can sit anywhere
+        in the message and can be cut short, so the secrets are looked up in the sent lines, not in the message."""
+        for line in {ln.strip() for u in units for ln in u.split("\n")}:
+            masked = self.mask_line(driver, line)
+            if masked == line:
+                continue
+            for size in (len(line), 160, 120, 80, 60):
+                text = text.replace(line[:size], masked if size >= len(line) else masked[:size])
+            for pattern in driver.secret_re:
+                for m in pattern.finditer(line, timeout=RE_TIMEOUT):
+                    if m["secret"] and len(m["secret"]) > 3:
+                        text = text.replace(m["secret"], self.tag(m["secret"]))
+        return self.mask(driver, text)
+
 
 def find_cli_problems(driver: Driver, output: str) -> tuple[list[str], list[str]]:
     """Split a command's output into error lines and warning lines."""

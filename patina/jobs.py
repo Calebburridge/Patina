@@ -208,6 +208,7 @@ class JobEngine:
                 return
             self.db.update("job_devices", jd["id"], status="running", started_at=time.time(), stage="Waiting for its turn")
             result: dict = {}
+            sent = "The change may be active on the device, or only part of it. Check this device."
             hard = float(self.db.setting("device_timeout"))
             lock = self.locks[jd["device_id"]]
             try:
@@ -231,15 +232,16 @@ class JobEngine:
                         # A change is never cut off half way by Cancel. The hard limit is only a last resort.
                         result = await asyncio.wait_for(self._change(job, opts, jd), max(hard, 1800))
             except (TimeoutError, asyncio.TimeoutError):
-                result = {"status": "unknown", "message": "The change ran past its time limit. Check this device."}
+                result = {"status": "unknown", "message": f"The change ran past its time limit. {sent}"}
             except PatinaError as exc:
                 result = {"status": "failed", "message": str(exc), "kind": exc.kind}
             except (DriverError, KeyError) as exc:
                 result = {"status": "failed", "message": str(exc).strip("'"), "kind": "setup"}
             except Exception as exc:
                 log.exception("device %s in job %s failed", jd["device_name"], jid)
-                result = {"status": "failed", "message": f"Internal error: {type(exc).__name__}. See the server log.",
-                          "kind": "internal"}  # fmt: skip
+                started = job["type"] != "backup" and self.db.val("SELECT sent FROM job_devices WHERE id=?", jd["id"])
+                result = {"status": "unknown" if started else "failed", "kind": "internal",
+                          "message": f"Internal error: {type(exc).__name__}. See the server log." + (f" {sent}" if started else "")}  # fmt: skip
             self._record(job, jd, result)
 
     async def _until_cancelled(self, jid: int) -> None:
@@ -359,14 +361,19 @@ class JobEngine:
 
         self._stage(jd, "Connecting")
         res = await ops.apply_change(connect, spec, drv, running, lambda n, t: self._stage(jd, t, n))
+
+        def clean(text: str) -> str:
+            return core.masker.scrub(drv, text, units)
+
+        message = clean(res.message)
         steps = [[core.masker.mask_line(drv, ln.command) if "\n" not in ln.command else core.masker.mask(drv, ln.command),
-                  core.masker.mask(drv, ln.output), ln.status, ln.messages] for ln in res.steps]  # fmt: skip
+                  clean(ln.output), ln.status, [clean(m) for m in ln.messages]] for ln in res.steps]  # fmt: skip
         detail = {"steps": steps, "device_diff": core.masker.mask(drv, res.device_diff), "saved": res.saved,
                   "pending_revert": res.pending_revert, "warnings": res.warnings}  # fmt: skip
         self.db.update("job_devices", jd["id"], sent=res.sent, result=core.vault.seal_text(json.dumps(detail), "result"))
         self.db.audit(job["created_by"], f"{job['type']}.device", d["name"], device_id=d["id"], job_id=job["id"],
-                      detail={"result": res.status, "commands": [s[0] for s in steps], "message": res.message})  # fmt: skip
-        out["status"], out["message"] = res.status, core.mask(d["platform"], res.message)
+                      detail={"result": res.status, "commands": [s[0] for s in steps], "message": message})  # fmt: skip
+        out["status"], out["message"] = res.status, message
         if read_only:
             if res.status == "ok":
                 out["message"] = f"{len(units)} command(s) run"

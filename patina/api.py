@@ -1579,7 +1579,7 @@ def filter_save(body: FilterIn, user: Operator, core: C):
         check_refs(core, None, None, body.platform)
     try:
         p = compile_re(body.pattern)
-        if p.search("") or p.search("interface GigabitEthernet0/1") or p.search(" ip address 10.0.0.1 255.255.255.0"):
+        if any(p.search(s, timeout=RE_TIMEOUT) for s in ("", "interface GigabitEthernet0/1", " ip address 10.0.0.1 255.255.255.0")):
             raise HTTPException(422, "That pattern would hide ordinary config lines, so real changes would be missed.")
     except DriverError as exc:
         raise HTTPException(422, str(exc)) from None

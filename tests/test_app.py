@@ -747,3 +747,33 @@ async def test_a_push_needs_a_backup_to_show_what_would_be_sent(make_app):
     a = await make_app("ios")
     plan = await a.plan(list(a.ids), "ntp server 10.9.9.9")
     assert plan["device_count"] == 0 and "Back it up first" in plan["devices"][0]["error"]
+
+
+async def test_a_rejected_line_does_not_leak_its_secret(make_app):
+    a = await make_app("ios", "junos")
+    await a.backup()
+    ios, junos = a.ids
+    secret = "Sup3rSecretValue"
+    for n, body in ((ios, f"snmp-server community {secret} RO bogus-word extra"), (ios, f"username bob password 0 {secret} bogus bogus"),
+                    (junos, f'set system root-authentication encrypted-password "{secret}" nonsense')):  # fmt: skip
+        r = await a.push([n], body)
+        jd = r["devices"][0]
+        assert n == junos or "rejected" in jd["message"] and "<secret:" in jd["message"], jd
+        everything = json.dumps([r, (await a.admin.get(f"/jobs/{r['id']}/devices/{jd['id']}")).json(), (await a.admin.get("/audit")).json(),
+                                 (await a.admin.get("/overview")).json()])  # fmt: skip
+        assert secret not in everything and secret[:8] not in everything, everything[max(0, everything.find(secret[:8]) - 200):][:400]
+
+
+async def test_an_internal_error_during_a_push_is_never_called_harmless(make_app, monkeypatch):
+    from patina import ops
+
+    a = await make_app("ios")
+    await a.backup()
+
+    async def boom(open_session, spec, drv, running, progress):
+        progress(1, "x")
+        raise RuntimeError("bug")
+
+    monkeypatch.setattr(ops, "apply_change", boom)
+    jd = (await a.push(list(a.ids), "ntp server 10.9.9.9"))["devices"][0]
+    assert jd["status"] == "unknown" and "Check this device" in jd["message"]
