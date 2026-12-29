@@ -90,6 +90,7 @@ def serve(args, demo: bool = False) -> int:
 
     from .app import create_app
     from .core import Core
+    from .demo import remember_key
     from .vault import VaultError
 
     home: Path = args.home / ("demo" if demo else "data")
@@ -109,6 +110,8 @@ def serve(args, demo: bool = False) -> int:
         core = Core(home, demo)
     except (VaultError, RuntimeError) as exc:
         return fail(str(exc))
+    if demo:
+        remember_key(home, core.key.key_id)
 
     code = ""
     if (not is_loopback(args.host) or args.allow_host) and core.db.val("SELECT COUNT(*) FROM users") == 0:
