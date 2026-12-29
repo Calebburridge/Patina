@@ -103,7 +103,9 @@ Real data and demo data are separate. `uninstall` removes the program and the de
 delete it yourself.
 
 Patina keeps everything outside this folder, in `%LOCALAPPDATA%\Patina` on Windows and `~/.local/share/patina` on Linux.
-**Back up `data/patina.key` separately from the database.** Without that file, saved passwords and configs cannot be read.
+Saved passwords, SSH keys and configs are encrypted. The key to them is in Windows Credential Manager or the Linux keyring,
+not in that folder, so **a copy of the folder cannot be read on another computer until you save a recovery file**:
+`.\patina.cmd export-key FILE`. Keep the file and its passphrase somewhere else.
 
 Patina has to be running for schedules and alerts to work. If it was stopped when a schedule was due, that schedule runs
 once at the next start. The [user guide](docs/USER_GUIDE.md) covers running it at logon, HTTPS for a team, and the rest.

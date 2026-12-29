@@ -123,11 +123,7 @@ class Discovery:
             hit["note"] = "The credential no longer exists."
             return
 
-        def sec(col):
-            return self.core.vault.unseal(c[col], f"cred:{col}").decode() if c[col] else ""
-
-        t = Target(hit["host"], hit["port"], "ssh", c["username"], sec("password"), sec("enable"), sec("private_key"),
-                   sec("key_passphrase"), legacy, 8)  # fmt: skip
+        t = Target(hit["host"], hit["port"], "ssh", c["username"], *self.core.secrets(c), legacy, 8)
         s = DeviceSession(self.core.driver("generic"), t, self.core.check_host_key, None, Timeouts(8, 30, 15))
         try:
             await asyncio.wait_for(self._ask(s, hit), 60)

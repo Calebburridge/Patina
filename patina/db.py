@@ -21,7 +21,7 @@ CREATE TABLE sessions(
 CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE credentials(
   id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, username TEXT NOT NULL,
-  password BLOB, enable BLOB, private_key BLOB, key_passphrase BLOB, updated_at REAL NOT NULL);
+  password BLOB, enable BLOB, private_key BLOB, key_passphrase BLOB, public_key TEXT NOT NULL DEFAULT '', updated_at REAL NOT NULL);
 CREATE TABLE groups(
   id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, description TEXT NOT NULL DEFAULT '',
   credential_id INTEGER REFERENCES credentials(id) ON DELETE SET NULL,
@@ -109,7 +109,9 @@ CREATE TABLE terminals(
   started_at REAL NOT NULL, ended_at REAL, log BLOB);
 """
 
-VERSION = 1
+VERSION = 2
+# What each version added. A new database gets it all from SCHEMA.
+UPGRADES = {2: ["ALTER TABLE credentials ADD COLUMN public_key TEXT NOT NULL DEFAULT ''"]}
 
 DEFAULTS: dict[str, Any] = {
     "concurrency": 40, "device_timeout": 600, "silence_timeout": 30, "connect_timeout": 15, "keep_versions": 200,
@@ -132,7 +134,12 @@ class Database:
                 for stmt in _statements(SCHEMA):
                     c.execute(stmt)
                 c.execute(f"PRAGMA user_version={VERSION}")
-            elif found != VERSION:
+            elif found < VERSION:
+                for v in range(found + 1, VERSION + 1):
+                    for stmt in UPGRADES[v]:
+                        c.execute(stmt)
+                c.execute(f"PRAGMA user_version={VERSION}")
+            elif found > VERSION:
                 raise RuntimeError(f"{path} was written by a newer Patina (schema {found}). Update Patina to open it.")
 
     @property

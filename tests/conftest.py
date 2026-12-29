@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from patina import ops
 from patina.driver import Registry
+from patina.secret import Secret
 from patina.session import DeviceSession, Timeouts
 from patina.transport import Target
 from patina_sim import fleet as sim_fleet
@@ -46,6 +47,9 @@ class Lab:
     def target(self, d: SimDevice, **kw) -> Target:
         base = dict(host=d.host, port=d.ssh_port, protocol="ssh", username=d.username, password=d.password,
                     enable_password=d.enable_password, connect_timeout=5)  # fmt: skip
+        for k in ("password", "enable_password", "private_key"):
+            if isinstance(kw.get(k, base.get(k)), str):
+                kw[k] = Secret.of(kw.get(k, base.get(k)))
         return Target(**{**base, **kw})
 
     def session(self, d: SimDevice, *, check=lambda *a: None, silence=3.0, login=6.0, driver=None, **kw) -> DeviceSession:
@@ -83,6 +87,13 @@ async def lab_factory():
 
 
 ALL_KINDS = list(PLATFORMS)
+
+
+@pytest.fixture(autouse=True)
+def key_folder(tmp_path, monkeypatch):
+    """Tests keep keys in their own folder, never in this computer's keystore. test_credentials.py tries the real one."""
+    monkeypatch.setenv("PATINA_KEYSTORE", f"file:{tmp_path / 'keys'}")
+    return tmp_path / "keys"
 
 
 # -- the whole application -------------------------------------------------------------------------

@@ -81,7 +81,7 @@ reload.
 
 ## Security
 
-**24. Configs are encrypted at rest, not only passwords.** The key is in its own file, or in `PATINA_MASTER_KEY`. *Why:* configs
+**24. Configs are encrypted at rest, not only passwords.** AES-256-GCM, with the key in the system's keystore (35). *Why:* configs
 are full of hashes and community strings. It protects a copied database, not a computer someone else controls.
 
 **25. Listening beyond this computer needs HTTPS**, and the first admin then needs a setup code that is printed in the window.
@@ -109,3 +109,19 @@ Patina's own code.
 
 **33. "Later" list:** two-person approval, Git export, SNMP, firmware upgrades, SSO and MFA, API tokens, vendor APIs, regulatory
 policy packs. *Why:* the must-haves came first. Nothing in the interface hints at them.
+
+## Credentials (added after 1.0)
+
+**34. SSH keys are the suggested login, and Patina can make them.** RSA 3072 is offered first. *Why:* a key is never sent to the
+device. Older Cisco software does not accept Ed25519.
+
+**35. The master key is in Windows Credential Manager or the Linux keyring, not in the TPM.** *Why:* Patina has to run unattended,
+and a TPM key is lost with the mainboard or when the TPM is cleared. On a Linux server, `systemd-creds` can use the TPM.
+
+**36. Without a keystore, the key goes into a private file, and Patina says so.** *Why:* WSL and most Linux servers have no
+keyring, and refusing to start would push people to weaker workarounds.
+
+**37. The passphrase of a pasted SSH key is not stored.** The key is unlocked once and then encrypted by the vault. *Why:* a
+passphrase kept next to its key adds nothing.
+
+**38. A lost key cannot be reset.** Only the recovery file brings it back. *Why:* any other way in would work for a thief too.

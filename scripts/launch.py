@@ -61,6 +61,9 @@ def uninstall(base: Path) -> int:
         if (base / name / "patina.pid").exists():
             print("Stop Patina first, with the stop command.")
             return 1
+    py = python_in(base / "runtime" / "venv")
+    if (base / "demo").exists() and py.exists():  # Also takes the demo's key out of the system's keystore.
+        subprocess.run([py, "-m", "patina", "--home", str(base), "reset"], check=False, env={**os.environ, "PYTHONPATH": str(ROOT)})
     for name in ("runtime", "demo"):
         if (base / name).exists():
             shutil.rmtree(base / name)

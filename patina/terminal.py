@@ -13,6 +13,7 @@ from . import textproc
 from .core import Core
 from .driver import RE_TIMEOUT, compile_re
 from .errors import PatinaError, SessionLost
+from .secret import Secret
 from .transport import SSHTransport, TelnetTransport
 
 MAX_LOG = 5_000_000
@@ -96,6 +97,11 @@ async def bridge(ws: WebSocket, core: Core, device_id: int, user: dict, ip: str)
     logged = 0
     state = {"log": log_on}
 
+    async def send_secret(secret: Secret, end: str) -> None:
+        with secret.use() as buf:
+            await io.write_secret(buf)
+        io.write(end)
+
     async def from_device() -> None:
         nonlocal logged
         login = _TelnetLogin(drv, target) if d["protocol"] == "telnet" else None
@@ -109,7 +115,10 @@ async def bridge(ws: WebSocket, core: Core, device_id: int, user: dict, ip: str)
             if login:
                 answer = login.feed(text)
                 if answer is not None:
-                    io.write(answer + "\n")
+                    if isinstance(answer, Secret):
+                        await send_secret(answer, "\n")
+                    else:
+                        io.write(answer + "\n")
 
     async def from_user() -> None:
         while True:
@@ -131,7 +140,7 @@ async def bridge(ws: WebSocket, core: Core, device_id: int, user: dict, ip: str)
             elif kind == "resize":
                 io.resize(max(20, min(500, int(msg["cols"]))), max(5, min(300, int(msg["rows"]))))
             elif kind == "enable" and target.enable_password:
-                io.write(target.enable_password + "\r")
+                await send_secret(target.enable_password, "\r")
             elif kind == "log":
                 state["log"] = bool(msg.get("on"))
                 core.db.audit(user["username"], "terminal.logging", d["name"], ip=ip, device_id=device_id,
@@ -173,7 +182,7 @@ async def bridge(ws: WebSocket, core: Core, device_id: int, user: dict, ip: str)
         for t in tasks:
             t.cancel()
         await io.close()
-        body = textproc.clean("".join(transcript))
+        body = target.scrub(textproc.clean("".join(transcript)))
         core.db.update("terminals", tid, ended_at=time.time(), log=core.vault.seal_text(body, "terminal") if body else None)
         core.db.audit(user["username"], "terminal.close", d["name"], ip=ip, device_id=device_id)
 
@@ -182,11 +191,11 @@ class _TelnetLogin:
     """Types the saved username and password once each, then gets out of the way."""
 
     def __init__(self, drv, target):
-        self.steps = [(compile_re(drv.login["username"]), target.username), (compile_re(drv.login["password"]), target.password)]
+        self.steps = [(compile_re(drv.login["username"]), target.username), (compile_re(drv.login["password"]), target.password or "")]
         self.buf = ""
         self.left = 4000
 
-    def feed(self, text: str) -> str | None:
+    def feed(self, text: str) -> str | Secret | None:
         if not self.steps or self.left <= 0:
             return None
         self.left -= len(text)

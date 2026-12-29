@@ -63,14 +63,32 @@ If Patina itself is killed during a push, the next start marks that device Unkno
 ## Data and secrets
 
 SQLite in WAL mode, with one writer at a time. Configs, credentials, job payloads, session recordings and channel secrets are
-encrypted with AES-256-GCM. The master key is in `patina.key`, never in the database. User passwords are hashed with scrypt, and
-sessions are stored as hashes. Host names, addresses, templates and the audit log are not encrypted, so do not put secrets in
+encrypted with AES-256-GCM. User passwords are hashed with scrypt, and sessions are stored as hashes. Host names, addresses, templates and the audit log are not encrypted, so do not put secrets in
 templates. Use a variable that you fill in for the push.
 
 Configs are masked on the server. An operator can ask for the real text, which is audited.
 
-Threats this does not cover: someone with access to your account on the computer, who can read the key file, and a
-malicious admin.
+**The master key** (`keystore.py`) is never in the database or its folder. Patina looks for it in this order:
+
+1. A systemd credential named `patina-master-key`, or the `PATINA_MASTER_KEY` environment variable
+2. Windows Credential Manager, or the Linux desktop keyring through `secret-tool`
+3. A private file in `~/.config/patina/keys`, if the system has no keystore. Patina says so at start and under Settings
+
+A `patina.key` file from Patina 1.0 is moved to the keystore at the first start, then overwritten and deleted.
+
+**Device logins** (`secret.py`, `transport.py`) stay encrypted until a device asks for them. For SSH that is after its host key
+has been checked. The password is decrypted into a buffer, sent, and overwritten with zeros when the login finishes. The enable
+password is handled the same way. Patina never logs them, and removes them from device messages it quotes. On Windows, crash
+reports leave out Patina's memory. On Linux, core dumps are off, and other programs of the same user cannot read its memory.
+
+What cannot be guaranteed:
+
+- **Copies inside libraries.** Python, AsyncSSH and OpenSSL make short-lived copies that Patina cannot overwrite. They are
+  released at once, and a memory scan found none after login (see VERIFICATION.md). An SSH key avoids sending a password at all.
+- **Typing a password in.** The browser and the web server hold it until the request ends.
+- **The master key in memory.** Patina needs it for as long as it runs.
+- **Your own account.** Software running as you can ask the keystore for the key. To prevent that, run Patina under its own
+  account. A malicious admin is not covered either.
 
 ## Tests
 

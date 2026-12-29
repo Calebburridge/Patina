@@ -1,6 +1,6 @@
 """Encryption at rest and password hashing.
 
-The master key lives in its own file, never in the database, so a copy of the database alone is useless.
+The master key is kept by keystore.py, outside the database, so a copy of the database alone is useless.
 """
 
 from __future__ import annotations
@@ -26,36 +26,17 @@ class VaultError(RuntimeError):
 
 
 class Vault:
-    def __init__(self, master: bytes):
+    def __init__(self, master: bytes | bytearray):
         if len(master) != 32:
             raise VaultError("The master key must be 32 bytes")
         self._aead = AESGCM(self._derive(master, b"patina/encrypt/v1"))
         self.mask_key = self._derive(master, b"patina/mask/v1")
 
     @staticmethod
-    def _derive(master: bytes, info: bytes) -> bytes:
+    def _derive(master: bytes | bytearray, info: bytes) -> bytes:
         return HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=info).derive(master)
 
-    @classmethod
-    def open(cls, path: Path, *, may_create: bool) -> Vault:
-        env = os.environ.get("PATINA_MASTER_KEY")
-        if env:
-            return cls(base64.b64decode(env))
-        if path.exists():
-            return cls(base64.b64decode(path.read_text(encoding="ascii").strip()))
-        if not may_create:
-            raise VaultError(
-                f"The key file {path} is missing, but the database already holds encrypted data. "
-                "Put the key file back. Without it, saved passwords and configs cannot be read.")  # fmt: skip
-        path.parent.mkdir(parents=True, exist_ok=True)
-        key = secrets.token_bytes(32)
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w", encoding="ascii") as f:
-            f.write(base64.b64encode(key).decode() + "\n")
-        restrict(path)
-        return cls(key)
-
-    def seal(self, data: bytes, purpose: str) -> bytes:
+    def seal(self, data: bytes | bytearray, purpose: str) -> bytes:
         nonce = os.urandom(12)
         return b"\x01" + nonce + self._aead.encrypt(nonce, data, purpose.encode())
 
@@ -65,7 +46,18 @@ class Vault:
                 raise VaultError("Unknown encryption format")
             return self._aead.decrypt(blob[1:13], blob[13:], purpose.encode())
         except InvalidTag:
-            raise VaultError("Stored data cannot be decrypted. The key file does not match this database.") from None
+            raise VaultError("Stored data cannot be decrypted. The master key does not match this database.") from None
+
+    def unseal_secret(self, blob: bytes, purpose: str) -> bytearray:
+        """Decrypt straight into a buffer that the caller wipes, so no other copy is made."""
+        if blob[:1] != b"\x01" or len(blob) < 29:
+            raise VaultError("Unknown encryption format")
+        buf = bytearray(len(blob) - 29)
+        try:
+            self._aead.decrypt_into(blob[1:13], blob[13:], purpose.encode(), buf)
+        except InvalidTag:
+            raise VaultError("Stored data cannot be decrypted. The master key does not match this database.") from None
+        return buf
 
     def seal_text(self, text: str, purpose: str) -> bytes:
         return self.seal(zlib.compress(text.encode(), 6), purpose)

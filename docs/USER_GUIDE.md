@@ -3,7 +3,7 @@
 ## First steps on your own network
 
 1. Start Patina with `.\patina.cmd start` or `./patina.sh start`, and create the admin account.
-2. **Settings > Credentials:** add the login Patina should use. If most devices share one, make it the default.
+2. **Settings > Credentials:** add the login Patina should use, preferably [an SSH key](#logging-in-with-ssh-keys). If most devices share one, make it the default.
 3. **Settings > Groups:** add groups such as "Access switches". A group can carry a credential, variables, and permission to
    use old SSH algorithms or Telnet.
 4. **Devices:** add devices one at a time, import a CSV file, or use **Discover** with address ranges you enter. Discovery only
@@ -132,12 +132,46 @@ WantedBy=default.target
 Then run `systemctl --user enable --now patina` and `loginctl enable-linger`. In WSL, turn on systemd in `/etc/wsl.conf` first.
 WSL also stops when Windows does, so use Windows or a real Linux machine for unattended backups.
 
+## Logging in with SSH keys
+
+Prefer a key to a password: it is never sent to the device. Under **Settings > Credentials**, choose **SSH key** and let Patina
+generate one. The private half is encrypted straight away and cannot be shown again. Copy the public half and install it for the
+same username on each device. You can push these lines with Patina while it still uses the password:
+
+| Platform | Commands |
+|---|---|
+| Cisco IOS, IOS-XE | `ip ssh pubkey-chain`, `username NAME`, `key-string`, the key in lines of up to 250 characters, `exit` |
+| Cisco NX-OS | `username NAME sshkey ssh-rsa AAAA…` |
+| Juniper Junos | `set system login user NAME authentication ssh-rsa "ssh-rsa AAAA…"` |
+| Aruba AOS-CX | `user NAME authorized-key ssh-rsa AAAA…` |
+
+These come from vendor syntax and were not tried on real devices. Try one device first. With TACACS+ or RADIUS, the user
+usually has to exist on the device as well. Then test a backup, and remove the password from the credential. Keep the enable
+password if the account needs one. Telnet cannot use keys.
+
 ## Backing up Patina itself
 
-Stop Patina and copy the `data` folder. Keep `patina.key` somewhere else than the database. Together they give access to every
-saved password and config. Without the key, the database cannot be read.
+You need two things, kept in different places:
 
-To keep the key out of the folder entirely, put its content in the `PATINA_MASTER_KEY` environment variable.
+1. **The data.** Stop Patina and copy the `data` folder.
+2. **The recovery file.** Run `.\patina.cmd export-key FILE` once and choose a passphrase. It holds the key to the data. If you
+   lose both the computer and this file, the backups cannot be read by anyone.
+
+To restore on another computer or account, copy the `data` folder into place, run `.\patina.cmd import-key FILE`, and start.
+
+**Settings > Backups and access** shows where the key is and when a recovery file was last saved.
+
+### A Linux server without a keyring
+
+The key is then in a private file, and Patina says so. systemd 256 or later can encrypt it with the machine's own key or its TPM:
+
+```sh
+mkdir -p ~/.config/patina
+./patina.sh export-key --raw | systemd-creds encrypt --user --name=patina-master-key - ~/.config/patina/master.cred
+```
+
+Add `LoadCredentialEncrypted=patina-master-key:%h/.config/patina/master.cred` under `[Service]` and restart Patina. When Settings
+shows "a systemd credential", save a recovery file, if you have not, and delete the `~/.config/patina/keys` folder.
 
 ## When something goes wrong
 
@@ -149,4 +183,5 @@ To keep the key out of the folder entirely, put its content in the `PATINA_MASTE
 | No common SSH algorithm with … | An old device. Turn on "Allow legacy SSH" for it or its group |
 | HOST KEY CHANGED | See [Host keys](#host-keys) |
 | … did not finish within … | A slow device. Raise the time limit in Settings |
-| The key file is missing | Put `patina.key` back. Patina will not create a new one, because that would make the data unreadable |
+| The master key … is not in … | The data came from another computer or account. Use `import-key` with your recovery file |
+| … private key rejected | The public key is not on the device for that user, or an old device needs "Allow legacy SSH" for RSA keys |

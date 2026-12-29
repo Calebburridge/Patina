@@ -10,6 +10,7 @@ import sqlite3
 import time
 from typing import Annotated, Any, Literal
 
+import asyncssh
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field, field_validator
@@ -690,7 +691,9 @@ def group_delete(gid: int, user: Admin, core: C):
 
 
 class CredentialIn(BaseModel):
-    """A secret that is None keeps its stored value. An empty string removes it."""
+    """A secret that is None keeps its stored value. An empty string removes it.
+
+    generate_key makes a new key pair here. Its private half is encrypted at once and never leaves the server."""
 
     name: Name
     username: str = Field(min_length=1, max_length=200)
@@ -698,15 +701,16 @@ class CredentialIn(BaseModel):
     enable: str | None = Field(None, max_length=2000)
     private_key: str | None = Field(None, max_length=20000)
     key_passphrase: str | None = Field(None, max_length=2000)
+    generate_key: Literal["rsa", "ed25519"] | None = None
 
 
-SECRETS = ("password", "enable", "private_key", "key_passphrase")
+SECRETS = ("password", "enable", "private_key")
 
 
 @router.get("/credentials")
 def credentials(user: Admin, core: C):
     default = core.db.setting("default_credential_id")
-    out = core.db.all("""SELECT id, name, username, updated_at, password IS NOT NULL has_password, enable IS NOT NULL has_enable,
+    out = core.db.all("""SELECT id, name, username, updated_at, public_key, password IS NOT NULL has_password, enable IS NOT NULL has_enable,
         private_key IS NOT NULL has_private_key, (SELECT COUNT(*) FROM devices d WHERE d.credential_id=c.id) devices,
         (SELECT COUNT(*) FROM groups g WHERE g.credential_id=c.id) groups FROM credentials c ORDER BY name""")
     return [{**r, "is_default": r["id"] == default} for r in out]
@@ -720,17 +724,23 @@ def credential_save(body: CredentialIn, user: Admin, core: C, cid: int | None = 
         v = getattr(body, col)
         if v is not None:
             f[col] = core.vault.seal(v.encode(), f"cred:{col}") if v else None
-    if body.private_key:
-        import asyncssh
-
+    if body.private_key == "":
+        f |= {"key_passphrase": None, "public_key": ""}
+    if body.generate_key:
+        if body.private_key:
+            raise HTTPException(422, "Either paste a key or have one generated, not both.")
+        key = asyncssh.generate_private_key("ssh-rsa", "patina", key_size=3072) if body.generate_key == "rsa" else asyncssh.generate_private_key("ssh-ed25519", "patina")
+        f |= core.seal_key(key)
+    elif body.private_key:
         try:
-            asyncssh.import_private_key(body.private_key, body.key_passphrase or None)
+            key = asyncssh.import_private_key(body.private_key, body.key_passphrase or None)
         except (asyncssh.KeyImportError, asyncssh.KeyEncryptionError) as exc:
             raise HTTPException(422, f"That private key cannot be used: {exc}") from None
+        f |= core.seal_key(key)
     try:
         if cid is None:
-            if not body.password and not body.private_key:
-                raise HTTPException(422, "Enter a password or a private key.")
+            if not body.password and not body.private_key and not body.generate_key:
+                raise HTTPException(422, "Use an SSH key, or enter a password.")
             cid = core.db.insert("credentials", **f)
             if core.db.val("SELECT COUNT(*) FROM credentials") == 1:
                 core.db.set_setting("default_credential_id", cid)
@@ -739,8 +749,8 @@ def credential_save(body: CredentialIn, user: Admin, core: C, cid: int | None = 
     except sqlite3.IntegrityError as exc:
         raise unique(exc, "A credential") from None
     core.db.audit(user["username"], "credential.save", body.name, ip=user["ip"],
-                  detail={"username": body.username, "changed": [c for c in SECRETS if getattr(body, c) is not None]})  # fmt: skip
-    return {"id": cid}
+                  detail={"username": body.username, "changed": [c for c in SECRETS if getattr(body, c) is not None], "new_key": body.generate_key})  # fmt: skip
+    return {"id": cid, "public_key": core.db.val("SELECT public_key FROM credentials WHERE id=?", cid)}
 
 
 @router.post("/credentials/{cid}/default")
@@ -1536,7 +1546,8 @@ LIMITS = {"concurrency": (1, 500), "device_timeout": (30, 7200), "silence_timeou
 @router.get("/settings")
 def settings_get(user: Admin, core: C, request: Request):
     s = request.app.state.scheduler.syslog
-    return {"values": core.db.settings(), "limits": LIMITS, "home": str(core.home), "syslog": {"listening": bool(s.transport), "error": s.error, "received": s.received},
+    return {"key": {"where": core.key.label, "strong": core.key.strong, "recovery_saved_at": core.db.setting("_recovery_saved_at")},
+            "values": core.db.settings(), "limits": LIMITS, "home": str(core.home), "syslog": {"listening": bool(s.transport), "error": s.error, "received": s.received},
             "database_size": core.db.val("SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()")}  # fmt: skip
 
 

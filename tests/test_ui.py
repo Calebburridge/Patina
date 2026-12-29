@@ -102,6 +102,7 @@ async def test_from_first_start_to_first_backup(make_app, browser):
         await p.click("Add credential")
         await p.fill("Name", "Lab", p.dialog)
         await p.fill("Username", "netops", p.dialog)
+        await p.click("Password", scope=p.dialog)
         await p.p.locator(".modal input[type=password]").nth(0).fill("sim-pass")
         await p.p.locator(".modal input[type=password]").nth(1).fill("sim-enable")
         await p.click("Save", scope=p.dialog)
@@ -466,3 +467,24 @@ async def test_whole_cycle_in_the_browser(make_app, browser, kind):
     await p.p.wait_for_timeout(500)
     await p.shot(f"{kind}-4-terminal")
     assert not p.problems, p.problems
+
+
+async def test_generate_an_ssh_key_and_log_in_with_it(make_app, browser):
+    a = await make_app("ios")
+    p = await open_page(browser, a)
+    await sign_in(p)
+    await p.go("/settings/credentials")
+    await p.click("Edit")
+    await p.click("SSH key (recommended)", scope=p.dialog)
+    await p.shot("credential_key")
+    await p.click("Save", scope=p.dialog)
+    await p.see("Install this key on your devices")
+    a.lab.one.authorized_key = await p.p.get_by_label("Public key").last.input_value()
+    await p.shot("public_key")
+    await p.click("Close", scope=p.dialog.locator(".body"))
+    await p.see("SSH key, password, enable password")
+    assert (await a.backup())["status"] == "ok"
+    assert a.lab.one.auth_log == ["key"] * len(a.lab.one.auth_log)
+    await p.go("/settings/general")
+    await p.see("No recovery file yet")
+    await p.shot("encryption_key")
