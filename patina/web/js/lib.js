@@ -144,12 +144,15 @@ export const Input = ({ value, onInput, ...r }) => html`<input value=${value ?? 
 export const Select = ({ value, onChange, options, ...r }) => html`<select value=${value ?? ""} onChange=${(e) => onChange(e.target.value)} ...${r}>${options.map(([v, t]) => html`<option key=${v} value=${v} selected=${String(v) === String(value ?? "")}>${t}</option>`)}</select>`;
 export const Seg = ({ value, onChange, options, label }) => html`<div class="seg" role="group" aria-label=${label}>${options.map(([v, t]) => html`<button type="button" key=${v} class=${v === value ? "on" : ""} aria-pressed=${v === value} onClick=${() => onChange(v)}>${t}</button>`)}</div>`;
 
+const open = [];  // Only the dialog on top listens to the keyboard.
 export function Modal({ title, onClose, size = "", children }) {
   const box = useRef(), last = useRef(document.activeElement);
   // A layout effect, so that Escape works from the moment the dialog is on screen.
   useLayoutEffect(() => {
     (box.current.querySelector("[autofocus]") || box.current.querySelector(".body input, .body select, .body textarea, .body button, footer button") || box.current).focus();
+    const me = {}; open.push(me);
     const f = (e) => {
+      if (open.at(-1) !== me) return;
       if (e.key === "Escape") { e.stopPropagation(); onClose(); }
       if (e.key === "Tab") {
         const all = [...box.current.querySelectorAll("a[href], button:not(:disabled), input:not(:disabled), select, textarea")].filter((x) => x.offsetParent);
@@ -159,7 +162,7 @@ export function Modal({ title, onClose, size = "", children }) {
       }
     };
     addEventListener("keydown", f);
-    return () => { removeEventListener("keydown", f); last.current?.focus?.(); };
+    return () => { open.splice(open.indexOf(me), 1); removeEventListener("keydown", f); last.current?.focus?.(); };
   }, []);
   return html`<div class="veil" onMouseDown=${(e) => e.target === e.currentTarget && onClose()}><div class=${"modal " + size} role="dialog" aria-modal="true" aria-label=${title} ref=${box} tabindex="-1"><header><h2>${title}</h2><button class="link" type="button" onClick=${onClose}>Close</button></header>${children}</div></div>`;
 }

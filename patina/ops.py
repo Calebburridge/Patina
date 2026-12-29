@@ -126,15 +126,19 @@ class ChangeResult:
 
 
 def safety_status(d: Driver, running: str, mode: str = "config") -> dict:
-    """What protects this change on this device. Shown in the preview, before anything is sent."""
+    """What protects this change on this device. Shown in the preview, before anything is sent.
+
+    level: "timed" undoes the change when access is lost, "partial" only undoes rejected lines, "setup" could be timed once
+    the lines in `setup` are on the device, and "none" has nothing."""
     s = d.safety
     if mode == "exec":
-        return {"active": False, "label": "None: commands run directly", "detail": "Commands take effect when they run."}
+        return {"active": False, "label": "None: commands run directly", "detail": "Commands take effect when they run.", "level": "none"}
     if s["kind"] == "none":
-        return {"active": False, "label": s["label"], "detail": s["detail"]}
+        return {"active": False, "label": s["label"], "detail": s["detail"], "level": "none"}
     if s.get("requires") and not regex.search(s["requires"], running, timeout=RE_TIMEOUT):
-        return {"active": False, "label": "No safety net on this device", "detail": s["requires_hint"]}
-    return {"active": True, "label": s["label"], "detail": s["detail"], "timed": s["kind"] == "timed_revert"}
+        return {"active": False, "label": "No safety net on this device", "detail": s["requires_hint"], "setup": s.get("setup", []),
+                "level": "setup" if s.get("setup") else "none"}  # fmt: skip
+    return {"active": True, "label": s["label"], "detail": s["detail"], "level": "timed" if s["kind"] == "timed_revert" else "partial"}
 
 
 def framing(d: Driver, running: str, spec: ChangeSpec) -> dict:

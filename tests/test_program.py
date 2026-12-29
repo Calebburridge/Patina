@@ -1,4 +1,6 @@
-"""Runs the real program as a user would: starts it, loads it with 500 devices, and kills it at bad moments."""
+"""Runs the real program as a user would: starts it, loads it with 500 devices, and kills it at bad moments.
+
+The kill tests use the start command, because a demo deletes its data. Its devices are still the simulated ones."""
 
 import json
 import os
@@ -6,10 +8,15 @@ import signal
 import subprocess
 import sys
 import time
+from argparse import Namespace
 from pathlib import Path
 
 import httpx
 import pytest
+
+from patina.__main__ import seed_demo, start_sim, stop_sim
+from patina.core import Core
+from patina.keystore import FileStore
 
 pytestmark = [pytest.mark.scale, pytest.mark.xdist_group("program")]
 ROOT = Path(__file__).parent.parent
@@ -17,8 +24,8 @@ PORT = 8431
 
 
 class Program:
-    def __init__(self, home, devices):
-        self.home, self.devices = home, devices
+    def __init__(self, home, devices, mode="demo"):
+        self.home, self.devices, self.mode = home, devices, mode
         self.c = httpx.Client(base_url=f"http://127.0.0.1:{PORT}/api", headers={"X-Patina": "1"}, timeout=120)
         self.p = None
 
@@ -27,8 +34,8 @@ class Program:
 
     def start(self):
         self.out = open(self.home / "out.txt", "a")  # noqa: SIM115
-        self.p = subprocess.Popen([sys.executable, "-m", "patina", "--home", str(self.home), "demo", "--devices", str(self.devices),
-                                   "--port", str(PORT), "--no-browser"], cwd=ROOT, stdout=self.out, stderr=self.out)  # fmt: skip
+        self.p = subprocess.Popen([sys.executable, "-m", "patina", "--home", str(self.home), self.mode,
+                                   *(["--devices", str(self.devices)] if self.mode == "demo" else []), "--port", str(PORT), "--no-browser"], cwd=ROOT, stdout=self.out, stderr=self.out)  # fmt: skip
         for _ in range(600):
             try:
                 self.c.get("/state")
@@ -41,10 +48,6 @@ class Program:
     def kill(self):
         self.p.kill() if sys.platform == "win32" else os.kill(self.p.pid, signal.SIGKILL)
         self.p.wait()
-        for _ in range(100):  # The simulator notices that its parent is gone, and frees its ports.
-            if self.cli("sim", "list").returncode:
-                return
-            time.sleep(0.2)
 
     def get(self, path):
         r = self.c.get(path)
@@ -124,9 +127,79 @@ def test_500_devices(program):
     print("\nSCALE " + json.dumps(report, indent=1))
 
 
-def test_killed_during_a_backup(program):
-    p = program
-    p.finish(p.get("/jobs")["items"][-1]["id"])
+@pytest.fixture
+def installed(tmp_path):
+    """Patina as installed for real use, so its data outlives it."""
+    args = Namespace(devices=22)
+    sim = start_sim(args, tmp_path)
+    assert sim
+    core = Core(tmp_path / "data")
+    seed_demo(core, args, tmp_path)
+    core.db.close()
+    p = Program(tmp_path, 22, "start")
+    p.start()
+    p.post("/setup", username="admin", password="admin-password-1")
+    assert p.finish(p.post("/backup", all=True)["job_id"])["status"] == "ok"
+    yield p
+    assert "Stopped (data)" in p.cli("stop").stdout
+    assert p.p.wait(20) == 0
+    assert (tmp_path / "data" / "patina.db").exists(), "only a demo is deleted"
+    stop_sim(sim)
+
+
+def leftovers(p):
+    return (p.home / "demo").exists() or any((p.home / "keys").glob("*"))
+
+
+def gone(p):
+    """The cleaner needs a moment after the program was killed."""
+    for _ in range(100):
+        if not leftovers(p):
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def test_a_demo_leaves_nothing_behind(tmp_path):
+    p = Program(tmp_path, 3)
+    real = tmp_path / "data" / "patina.db"
+    real.parent.mkdir()
+    real.write_text("not the demo's")
+
+    def use_it():
+        p.start()
+        assert p.get("/state")["setup"], "every demo starts without an account"
+        assert leftovers(p)
+        p.post("/setup", username="admin", password="admin-password-1")
+        assert [c["name"] for c in p.get("/credentials")] == ["Simulator login"]
+        assert p.get("/devices")["total"] == 3 and p.get("/state")["real_devices"] == 0
+        cid = p.post("/credentials", name="Mine", username="me", password="hunter2hunter2")["id"]
+        p.post("/devices", name="my-switch", host="switch.invalid", platform="cisco_ios", credential_id=cid, enabled=False)
+        assert p.get("/state")["real_devices"] == 1
+
+    # Stopped normally.
+    use_it()
+    assert "Stopped (demo)" in p.cli("stop").stdout and p.p.wait(20) == 0
+    assert not leftovers(p)
+    # Killed. The helper cleans up.
+    use_it()
+    p.kill()
+    assert gone(p), sorted(p.home.rglob("*"))
+    # Left over from a power cut, or from Patina 1.0: the next start clears it, key included.
+    (tmp_path / "demo" / "drivers").mkdir(parents=True)
+    core = Core(tmp_path / "demo")
+    old = core.key.key_id
+    core.db.insert("devices", name="old-switch", host="switch.invalid", port=22, platform="cisco_ios", created_at=0)
+    core.db.close()
+    use_it()
+    assert FileStore(tmp_path / "keys").get(old) is None
+    assert "Stopped (demo)" in p.cli("stop").stdout and p.p.wait(20) == 0
+    assert not leftovers(p) and real.read_text() == "not the demo's"
+    assert "deleted" in (tmp_path / "out.txt").read_text()
+
+
+def test_killed_during_a_backup(installed):
+    p = installed
     before = {d["id"]: d["running_id"] for d in p.get("/devices")["items"]}
     p.cli("sim", "fault", "all", "stall")  # Half a config, then silence, so the kill always lands in the middle.
     jid = p.post("/backup", all=True)["job_id"]
@@ -141,9 +214,8 @@ def test_killed_during_a_backup(program):
     assert j["status"] == "ok", j["counts"]
 
 
-def test_killed_during_a_push(program):
-    p = program
-    p.finish(p.get("/jobs")["items"][-1]["id"])
+def test_killed_during_a_push(installed):
+    p = installed
     p.cli("sim", "fault", "all", "slow")
     d = next(x for x in p.get("/devices")["items"] if x["name"].startswith("SIM-ACC"))
     body = "\n".join(f"ntp server 10.9.8.{i}" for i in range(1, 200))

@@ -1,4 +1,4 @@
-import { html, render, app, api, can, go, useState, useEffect, useRef, useApi, useDebounced, useKeys, Toasts, Modal, Btn, Brand, Fail, Field, Input, Loading, act, platform } from "./lib.js";
+import { html, render, app, api, can, go, useState, useEffect, useRef, useApi, useDebounced, useKeys, Toasts, Modal, Btn, Brand, plural, Fail, Field, Input, Loading, act, platform } from "./lib.js";
 import { Overview } from "./overview.js";
 import { Devices, Device, Compare } from "./devices.js";
 import { Push, Preview } from "./push.js";
@@ -50,7 +50,7 @@ function Palette({ onClose }) {
 }
 
 function Help({ onClose }) {
-  const rows = [["Ctrl K  or  /", "Go to a device or page"], ["?", "This list"], ...NAV.filter((n) => n && (!n[3] || can(n[3]))).map((n) => [`g then ${n[2]}`, n[1]]), ["n / p", "Next and previous change in a diff"], ["Esc", "Close a dialog"]];
+  const rows = [["Ctrl K  or  /", "Go to a device or page"], ["?", "This list"], ...NAV.filter((n) => n && (!n[3] || can(n[3]))).map((n) => [`g then ${n[2]}`, n[1]]), ["n / p", "Next and previous change in a diff"], ["Ctrl R", "Reconnect a closed terminal session"], ["Esc", "Close a dialog"]];
   return html`<${Modal} title="Keyboard shortcuts" size="sm" onClose=${onClose}><div class="body"><table><tbody>${rows.map(([k, t]) => html`<tr key=${k}><td><kbd>${k}</kbd></td><td>${t}</td></tr>`)}</tbody></table></div><//>`;
 }
 
@@ -83,7 +83,7 @@ function Shell({ refresh }) {
       case "devices": return id ? html`<${Device} key=${id} id=${id} tab=${r.parts[2] || "config"} query=${r.query} />` : html`<${Devices} query=${r.query} />`;
       case "compare": return html`<${Compare} query=${r.query} />`;
       case "search": return html`<${Search} query=${r.query} />`;
-      case "push": return can("operator") ? (r.parts[1] === "preview" ? html`<${Preview} />` : html`<${Push} query=${r.query} />`) : denied;
+      case "push": return can("operator") ? (r.parts[1] === "preview" ? html`<${Preview} />` : html`<${Push} key=${r.query.safety || ""} query=${r.query} />`) : denied;
       case "jobs": return id ? html`<${Job} key=${id} id=${id} />` : html`<${Jobs} />`;
       case "compliance": return html`<${Compliance} query=${r.query} />`;
       case "schedules": return html`<${Schedules} />`;
@@ -96,7 +96,7 @@ function Shell({ refresh }) {
   return html`<div class="shell"><aside class="rail"><${Brand} href="#/" />
       <nav aria-label="Main">${NAV.map((n, i) => !n ? html`<hr key=${i} />` : (!n[3] || can(n[3])) && html`<a key=${n[0]} href=${"#" + n[0]} class=${"/" + top === n[0] ? "on" : ""} aria-current=${"/" + top === n[0] ? "page" : undefined}>${n[1]}${n[0] === "/jobs" && active.data?.total > 0 && html`<b title="Active jobs">${active.data.total}</b>`}</a>`)}</nav>
       <div class="foot"><button class="link" onClick=${() => setOver("palette")}>Go to… <kbd>/</kbd></button><button class="link" onClick=${flip}>${theme === "dark" ? "Light" : "Dark"} theme</button><button class="link" onClick=${() => setOver("help")}>Shortcuts</button><span class="sub clip" title=${app.state.user.username}>${app.state.user.username} (${app.state.user.role})</span><button class="link" onClick=${() => setOver("password")}>Change password</button><button class="link" onClick=${async () => { await act(() => api("/logout", {})); refresh(); }}>Sign out</button></div></aside>
-    <main class="main" ref=${main}>${app.state.demo && html`<div class="demo">Demo mode. These devices are simulated, and nothing on your network is contacted.</div>`}${page()}${can("operator") && html`<${Terminals} shown=${top === "terminal"} open=${top === "terminal" ? id : 0} />`}</main>
+    <main class="main" ref=${main}>${app.state.demo && html`<div class="demo">Demo mode. ${app.state.real_devices ? `Patina connects to the ${plural(app.state.real_devices, "real device")} you added.` : "These devices are simulated, and nothing on your network is contacted."} Everything here is deleted when the demo stops.</div>`}${page()}${can("operator") && html`<${Terminals} shown=${top === "terminal"} open=${top === "terminal" ? id : 0} />`}</main>
     ${over === "palette" && html`<${Palette} onClose=${() => setOver(null)} />`}${over === "help" && html`<${Help} onClose=${() => setOver(null)} />`}${over === "password" && html`<${Password} onClose=${() => setOver(null)} />`}</div>`;
 }
 

@@ -54,6 +54,37 @@ def port_free(host: str, port: int) -> bool:
             return False
 
 
+def run_demo(args) -> int:
+    """A demo always starts empty and is deleted when it ends."""
+    from . import demo
+
+    home = args.home / "demo"
+    if not is_loopback(args.host):
+        return fail("demo mode only listens on this computer. Leave out --host.")
+    if not port_free(args.host, args.port):
+        return fail(in_use(args.port))
+    for _ in range(50):  # A demo that was killed needs a moment to let go of its simulated devices.
+        if port_free("127.0.0.1", CONTROL):
+            break
+        time.sleep(0.1)
+    else:
+        return fail(f"port {CONTROL} is in use. Another demo may be running.")
+    if problem := demo.begin(home):
+        return fail(f"the last demo could not be cleared, so this one was not started. {problem}")
+    cleaner = demo.start_cleaner(home)
+    try:
+        return serve(args, True)
+    finally:
+        problem = demo.wipe(home)
+        print(f"Patina: {problem}" if problem else "The demo's data has been deleted.", flush=True)
+        if cleaner.stdin:
+            cleaner.stdin.close()
+
+
+def in_use(port: int) -> str:
+    return f"port {port} is already in use. Is Patina running already? Stop it, or choose another with --port."
+
+
 def serve(args, demo: bool = False) -> int:
     import uvicorn
 
@@ -65,13 +96,11 @@ def serve(args, demo: bool = False) -> int:
     tls = bool(args.tls_cert and args.tls_key)
     if bool(args.tls_cert) != bool(args.tls_key):
         return fail("give both --tls-cert and --tls-key.")
-    if demo and not is_loopback(args.host):
-        return fail("demo mode only listens on this computer. Leave out --host.")
     if not is_loopback(args.host) and not tls and not args.insecure_http:
         return fail("listening beyond this computer needs HTTPS. Add --tls-cert and --tls-key (see docs/USER_GUIDE.md), "
                     "or --insecure-http if a proxy in front of Patina provides HTTPS.")  # fmt: skip
     if not port_free(args.host, args.port):
-        return fail(f"port {args.port} is already in use. Is Patina running already? Stop it, or choose another with --port.")
+        return fail(in_use(args.port))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     for noisy in ("asyncssh", "httpx", "httpcore"):
         logging.getLogger(noisy).setLevel(logging.ERROR)
@@ -95,6 +124,7 @@ def serve(args, demo: bool = False) -> int:
     if demo:
         sim = start_sim(args, home)
         if sim is None:
+            core.db.close()
             return fail("the simulated devices did not start. See the messages above.")
         seed_demo(core, args, home)
 
@@ -104,7 +134,7 @@ def serve(args, demo: bool = False) -> int:
     async def on_start(app) -> None:
         print(f"\n  Patina {__version__} is running at {url}")
         if demo:
-            print(f"  Demo mode: {args.devices} simulated devices. Nothing on your network is contacted.")
+            print(f"  Demo mode: {args.devices} simulated devices. Every demo starts fresh, and all of its data is deleted when it stops.")
         if not core.key.strong:
             print(f"  Note: this system offers no keystore, so the master key is in {core.key.label}.")
         if not demo and not core.db.setting("_recovery_saved_at"):
@@ -137,9 +167,11 @@ def serve(args, demo: bool = False) -> int:
     except KeyboardInterrupt:
         pass
     finally:
-        pid.unlink(missing_ok=True)
+        core.db.close()
         if sim:
             stop_sim(sim)
+        if not demo:  # The demo's cleanup removes it last.
+            pid.unlink(missing_ok=True)
         print("Patina has stopped.")
     return 0 if server.started else 1
 
@@ -452,7 +484,7 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     if args.cmd == "demo" and not 1 <= args.devices <= 2000:
         return fail("choose from 1 to 2000 devices.")
-    run = {"start": serve, "demo": lambda a: serve(a, True), "stop": stop, "reset": reset, "reset-password": reset_password, "gen-cert": gen_cert,
+    run = {"start": serve, "demo": run_demo, "stop": stop, "reset": reset, "reset-password": reset_password, "gen-cert": gen_cert,
            "export-key": export_key, "import-key": import_key,
            "sim": sim_command}  # fmt: skip
     return run[args.cmd](args)

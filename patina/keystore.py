@@ -269,10 +269,13 @@ def _save(store: Store, key_id: str, key: bytearray) -> None:
 
 def forget(db) -> None:
     """Delete the key. Everything encrypted with it is then unreadable for good."""
-    key_id = db.setting("_key_id")
-    if key_id:
-        best_store().delete(key_id)
-        shred(key_folder() / f"{key_id}.key")
+    if key_id := db.setting("_key_id"):
+        forget_id(key_id)
+
+
+def forget_id(key_id: str) -> None:
+    best_store().delete(key_id)
+    shred(key_folder() / f"{key_id}.key")
 
 
 # -- recovery ------------------------------------------------------------------------------

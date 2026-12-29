@@ -200,3 +200,33 @@ def test_older_database_learns_the_controls_without_losing_edits(tmp_path):
     c = Core(tmp_path / "home")
     assert c.db.val("SELECT controls FROM rules WHERE name='NTP is configured'") == "{}", "a mapping the user cleared stays cleared"
     c.db.close()
+
+
+async def test_safety_net_is_explained_and_can_be_set_up(make_app):
+    a = await make_app("ios", "junos", "nxos", "asa")
+    ios, junos, nxos, asa = a.ids
+    ask = {"device_ids": list(a.ids.values())}
+    levels = {x["name"]: x["level"] for x in (await a.admin.post("/safety", json=ask)).json()}
+    assert levels == {ios: "unknown", junos: "timed", nxos: "partial", asa: "none"}
+    await a.backup()
+    row = next(x for x in (await a.admin.post("/safety", json=ask)).json() if x["name"] == ios)
+    assert row["level"] == "setup" and row["setup"][0] == "archive"
+    assert (await (await a.user("viewer")).post("/safety", json=ask)).status_code == 403
+
+    # The lines it suggests are enough for the next change to have a timer.
+    before = await a.plan([ios], "ntp server 10.9.9.9")
+    assert not before["devices"][0]["safety"]["active"]
+    done = await a.push([ios], "\n".join(row["setup"]), options={"save": True})
+    assert done["status"] == "ok", done
+    after = await a.plan([ios], "ntp server 10.9.9.9")
+    assert after["devices"][0]["safety"]["level"] == "timed"
+    assert "configure terminal revert timer 5" in after["devices"][0]["frame"]["before"]
+
+    # The waiting time comes from the settings, unless the push gives its own.
+    assert (await a.admin.put("/settings", json={"revert_minutes": 1})).status_code == 422
+    assert (await a.admin.put("/settings", json={"revert_minutes": 12})).status_code == 200
+    assert (await a.admin.get("/state")).json()["revert_minutes"] == 12
+    assert "configure terminal revert timer 12" in (await a.plan([ios], "ntp server 10.9.9.9"))["devices"][0]["frame"]["before"]
+    own = await a.plan([ios], "ntp server 10.9.9.9", options={"revert_minutes": 3})
+    assert "configure terminal revert timer 3" in own["devices"][0]["frame"]["before"]
+    assert (await a.run(own))["status"] == "ok"

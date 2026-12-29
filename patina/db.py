@@ -117,7 +117,7 @@ UPGRADES = {2: ["ALTER TABLE credentials ADD COLUMN public_key TEXT NOT NULL DEF
 
 DEFAULTS: dict[str, Any] = {
     "concurrency": 40, "device_timeout": 600, "silence_timeout": 30, "connect_timeout": 15, "keep_versions": 200,
-    "keep_days": 0, "stale_hours": 26, "old_days": 7, "default_credential_id": None, "syslog_enabled": False, "syslog_port": 5514,
+    "keep_days": 0, "stale_hours": 26, "old_days": 7, "revert_minutes": 5, "default_credential_id": None, "syslog_enabled": False, "syslog_port": 5514,
     "syslog_bind": "127.0.0.1", "syslog_delay": 10, "log_terminals": False, "session_hours": 12, "base_url": "",
     "brand_name": "", "brand_message": "", "brand_plate": False,
 }  # fmt: skip

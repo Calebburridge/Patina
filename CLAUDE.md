@@ -22,6 +22,7 @@ The UI is Preact + htm, shipped as plain files with no build step.
 - Tests never touch the computer's keystore. `conftest.py` sets `PATINA_KEYSTORE`; only `test_the_real_keystore` uses it.
 - Secrets go through `vault.py`. Mask configs with `Masker` before they leave the API, unless an operator
   asks to reveal them, which is audited.
+- A demo is deleted before it starts and after it ends (`demo.py`). Never add a way to keep one, and never read the user's.
 - User-supplied regexes always run with a timeout (`regex` module, `RE_TIMEOUT`).
 - `patina/web/vendor` holds third-party files. Update `THIRD_PARTY_NOTICES.md` with them.
 - The repo uses Git's SHA-256 object format. `actions/checkout` must be v6.1 or later.

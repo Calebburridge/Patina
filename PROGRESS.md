@@ -36,3 +36,5 @@ Re-read this and CLAUDE.md after any break.
       recovery file (merged, pull request 2)
 - [x] Feedback on the demo (merged, pull request 3): navy and copper theme, company logo and name, backup pie, changes list, health
       bars, New job, compliance frameworks
+- [x] Feedback after real hardware (branch `build/feedback-2`): demos leave nothing behind, add a group or credential while adding a
+      device, reconnect with Ctrl+R, safety net setup and undo

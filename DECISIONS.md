@@ -152,3 +152,20 @@ logo is public on the sign-in page, and it moves with the backup of the data fol
 **46. Patina is under the GNU AGPL v3, not MIT.** The owner's choice, made in December 2026. The package metadata says
 `AGPL-3.0-only`, because nothing states that later versions apply. *Effect:* anyone who changes Patina and offers it over a network
 has to offer its users the source. Copies taken while it was under MIT keep those terms.
+
+## Feedback after trying real hardware (added after 1.0)
+
+**47. A demo deletes its data at both ends, and there is no option to keep it.** *Why:* people try it with real devices and logins. A
+helper process covers a closed window or a crash, and the next start covers a power cut. If the old data cannot be deleted, the
+demo does not start.
+
+**48. Real devices are allowed in a demo.** The banner then says how many there are. *Why:* it is the quickest honest trial, and
+nothing is kept. Before, the banner claimed that no real device was contacted.
+
+**49. Patina offers to set up the IOS archive, but never does it unasked.** *Why:* it writes to the device's flash and startup config.
+It goes through the normal preview.
+
+**50. No "reload in 5 minutes" as a safety net for ASA, AOS-S and OS9.** *Why:* it reboots a working device if Patina itself loses its
+network. Leaving the change unsaved gives the same way back, on purpose instead of by surprise.
+
+**51. `Ctrl+R` in an open terminal session goes to the device.** *Why:* IOS and Linux shells use it.
