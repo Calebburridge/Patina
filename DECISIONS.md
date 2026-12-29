@@ -1,0 +1,111 @@
+# Decisions
+
+Calls the brief left open. Each entry gives the options, the choice and the reason. The first five are the ones most
+likely to be worth changing.
+
+## Most likely to be changed
+
+**1. Who may do what.** Options: operators manage devices, or only admins do. *Choice:* only admins edit devices, groups,
+credentials, users, alerts and settings, and only admins accept a changed host key. Operators run backups, pushes, restores
+and terminals, and manage templates, schedules and rules. *Why:* someone who can point a device record at another address can
+make Patina send that device's password there.
+
+**2. Operators can reveal secrets in configs.** Options: admins only, operators too, nobody. *Choice:* operators too, and each
+time is written to the audit log. *Why:* an operator can already log in and read the config. Read-only users never see secrets.
+
+**3. Stop after the first failure.** A push goes in batches of 10 and stops at one failed device. Options ranged up to "never
+stop". *Why:* a wrong template should hurt one batch at most. Both numbers can be changed for each push.
+
+**4. Saving to startup is off by default.** *Why:* on a platform with no rollback, a reload is the last way back. The preview
+says so, and the job result says "Not saved".
+
+**5. One person can approve their own push.** Two-person approval is on the "later" list. *Why:* the user has to type the device
+count, and a second approver blocks small teams in an incident.
+
+## Shape of the product
+
+**6. A local web server, not a desktop program.** Options: Electron, a native Windows app, a web server. *Why:* one program
+covers Windows, Linux and WSL, and a team can share it later. It listens on localhost until told otherwise.
+
+**7. Python and SQLite.** Options: Go, .NET, Node, or Python with PostgreSQL. *Why:* network engineers can read Python,
+AsyncSSH covers old SSH algorithms, and one database file needs no server. The 500-device test shows it is fast enough.
+
+**8. No build step for the interface.** Preact and htm ship as plain files. *Why:* clone and run, with no Node.js.
+
+**9. Our own session engine on AsyncSSH.** Options: Netmiko, Scrapli, NAPALM. *Why:* platforms had to be data, not classes, and
+"complete or failed" needs control of how output is read. The cost is that Netmiko's years of field fixes are not included.
+
+**10. Data and the Python environment live outside the clone.** *Why:* the clone stays clean, configs cannot be committed by
+accident, a synced folder such as OneDrive does not copy a live database, and Windows and WSL do not fight over one environment.
+
+**11. One group per device, any number of tags, one site.** *Why:* credentials and variables come from the group, so there must
+be exactly one answer.
+
+**12. Port 8420.** *Why:* it is unregistered and not used by common tools.
+
+## Backups and diffs
+
+**13. How a capture is proven complete.** Platforms with a clear end marker must show it. Junos must have balanced braces. The
+rest are read twice and must match. A config that shrinks sharply is read again. *Why:* a prompt alone does not prove the output
+was whole.
+
+**14. A new version only when the filtered text changes.** The raw text is stored each time that happens. Otherwise only "still
+the same" moves forward. *Why:* identical versions hide the real ones.
+
+**15. Secrets are masked with a keyed tag** such as `<secret:cf662d>`. *Why:* a diff can still show that a password changed.
+Search runs on masked text, so it cannot be used to guess secrets.
+
+**16. A missed schedule runs once at startup.** *Why:* catching up on every missed run would hammer the network.
+
+**17. The syslog trigger is a fixed delay from the first message.** *Why:* if each message restarted the timer, a chatty device
+would never be backed up.
+
+## Changes
+
+**18. The preview is the contract.** A preview is stored, works once, expires after an hour and belongs to its maker. Saving to
+startup is the only choice left after it. If the device's safety net no longer matches what was shown, the device is skipped.
+
+**19. A device needs a backup before it can be pushed to.** *Why:* without one, Patina cannot know which safety net applies, so
+it could not show exactly what would be sent.
+
+**20. IOS-style restore sends the lines that undo the differences.** Options: `configure replace` with a file copy, or a computed
+change. *Why:* it needs no file server and can be shown in full first. A second backup then has to match the chosen version, or
+the restore is reported as failed. It can order dependent lines wrongly on complex configs, so the preview asks you to check.
+
+**21. Unknown confirmation prompts are not answered** unless you turn that on for the push. *Why:* "Are you sure?" may be about a
+reload.
+
+**22. A device's own variable values win over values typed for the push.** *Why:* the device's value is the more specific one.
+
+**23. Cancel never cuts a device off half way through a change.** It stops the devices that have not started.
+
+## Security
+
+**24. Configs are encrypted at rest, not only passwords.** The key is in its own file, or in `PATINA_MASTER_KEY`. *Why:* configs
+are full of hashes and community strings. It protects a copied database, not a computer someone else controls.
+
+**25. Listening beyond this computer needs HTTPS**, and the first admin then needs a setup code that is printed in the window.
+*Why:* otherwise whoever connects first would own it.
+
+**26. SSH host keys are trusted on first use,** and a change blocks the login until an admin accepts it. *Why:* few sites publish
+host keys in advance.
+
+**27. `hmac-sha1` stays in the normal SSH set.** Old key exchange, ciphers and `ssh-rsa` need the legacy switch. *Why:* its use in
+HMAC is not known to be broken, and much current equipment offers little else.
+
+**28. Discovery never tries Telnet.** *Why:* it would send a password in clear text to whatever answers.
+
+**29. Ten failed sign-ins lock that name and address for five minutes.** *Why:* it slows guessing. The cost is that someone can
+lock another user out for five minutes.
+
+**30. Dependencies are pinned by hash, to versions at least a week old.** *Why:* hijacked packages are usually found within days.
+
+**31. AsyncSSH is under EPL-2.0.** *Why:* Patina uses it unmodified as a separate package, which is compatible with MIT for
+Patina's own code.
+
+## Left out
+
+**32. Dell OS9 rather than OS6.** The brief allowed either. *Why:* OS9 is close to IOS and still common in data centers.
+
+**33. "Later" list:** two-person approval, Git export, SNMP, firmware upgrades, SSO and MFA, API tokens, vendor APIs, regulatory
+policy packs. *Why:* the must-haves came first. Nothing in the interface hints at them.

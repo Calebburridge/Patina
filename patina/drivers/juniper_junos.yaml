@@ -1,0 +1,53 @@
+name: juniper_junos
+label: Juniper Junos
+vendor: Juniper
+extends: _base
+host_pattern: '[\w.\-]+@[\w.\-]+(?::[\w.\-]+)?'
+prompts:
+  user: '{host}>'
+  privileged: '{host}>'
+  config: '{host}#'
+paging: {disable: [set cli screen-length 0, set cli screen-width 0, set cli complete-on-space off], more: '---\(more[^\n]*\)---\s*$'}
+config_mode: {enter: configure exclusive, exit: exit configuration-mode}
+save_note: Junos keeps a commit after a reload, so there is nothing else to save.
+commands: {running: [show configuration], startup: []}
+complete: {method: balanced_braces, must_contain: ['(?m)^version \S', '(?m)^\s*host-name \S'], min_lines: 10}
+errors:
+  - '(?i)^\s*(?:syntax error|unknown command|error:|missing argument|invalid (?:value|input|interface|ip))'
+  - '(?i)^\s*(?:commit failed|configuration check-out failed)'
+  - '(?i)^\s*\S.*(?:is not defined|permission denied|statement not found)'
+  - '(?i)load complete \(\d+ errors?\)'
+capture_errors+:
+  - '(?i)ACCESS-DENIED'
+  - '(?i)^error: '
+warnings: ['(?i)^\s*warning:']
+strip: ['^\{(?:master|backup|primary|secondary|linecard)[^}]*\}(?:\[edit[^\]]*\])?\s*$', '^\[edit[^\]]*\]\s*$']
+noise: ['^## Last (?:commit|changed): ']
+secrets:
+  - '(?:encrypted-password|authentication-key|pre-shared-key (?:ascii-text|hexadecimal)|secret|simple-password|password|md5 \d+ key|key) "?(?P<secret>[^"\s;]+)"?;?(?=.*(?:SECRET-DATA|;|$))'
+  - '^\s*(?:set snmp )?community (?P<secret>[^\s;{]+)'
+  - 'set .*(?:encrypted-password|authentication-key|secret) "?(?P<secret>[^"\s;]+)"?'
+facts:
+  command: show version
+  version: '(?m)^Junos: (\S+)'
+  model: '(?m)^Model: (\S+)'
+  serial: ''
+detect: ['(?m)^Junos: ', 'JUNOS']
+dangerous+:
+  - '^\s*delete\s*$'
+  - '^\s*delete (?:interfaces|protocols|routing-options|system|security|firewall)\b'
+  - '^\s*(?:run )?request system (?:reboot|halt|zeroize|power-off)'
+  - '^\s*deactivate\b'
+safety:
+  kind: timed_revert
+  label: Commit check and commit confirmed
+  detail: Nothing takes effect until the whole change passes "commit check". The device then rolls back by itself unless Patina logs in again and confirms.
+  staged: true
+  preview: 'show | compare'
+  check: {command: commit check, expect: 'configuration check succeeds'}
+  commit: {command: 'commit confirmed {minutes}', expect: 'commit complete', timeout: 180}
+  confirm_config: [{command: commit, expect: 'commit complete', timeout: 180}]
+  abort_config: [rollback 0]
+restore: {method: load_override, enter: load override terminal, end: "\x04", expect: '(?m)^load complete\s*$'}
+syslog_change: 'UI_COMMIT(?:_COMPLETED|:)'
+comment: '^\s*(?:#|/\*)'

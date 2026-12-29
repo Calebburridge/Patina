@@ -1,0 +1,53 @@
+name: aruba_aoscx
+label: Aruba AOS-CX
+vendor: Aruba
+extends: _base
+enable: {command: enable, password: '(?i)password:\s*$', failure: '(?i)(?:access denied|authentication failure)'}
+paging: {disable: [no page], more: '-- MORE --[^\n]*$'}
+commands: {running: [show running-config], startup: [show startup-config]}
+complete: {method: double_read, must_contain: ['(?m)^!Version ArubaOS-CX', '(?m)^hostname \S'], min_lines: 8}
+save: {command: copy running-config startup-config, expect: '(?i)success', timeout: 120}
+errors:
+  - '(?i)^\s*%? ?(?:invalid input|command incomplete|ambiguous command|unknown command)'
+  - '(?i)^\s*(?:error|failed)\b'
+  - '(?i)^\s*(?:cannot|unable to|interface \S+ does not)'
+warnings: ['(?i)^\s*warning:']
+strip: ['^Current configuration:\s*$', '^Startup configuration:\s*$']
+noise: ['^!export-password: ']
+secrets:
+  - '^\s*user \S+ .*password (?:ciphertext|plaintext) (?P<secret>\S+)'
+  - '^\s*snmp-server community (?P<secret>\S+)'
+  - '^\s*snmpv3 user \S+ auth \S+ auth-pass (?:ciphertext|plaintext) (?P<secret>\S+)'
+  - '^\s*snmpv3 user .* priv-pass (?:ciphertext|plaintext) (?P<secret>\S+)'
+  - '^\s*(?:tacacs|radius)-server .*?key (?:ciphertext |plaintext )?(?P<secret>\S+)'
+  - '^\s*neighbor \S+ password (?:ciphertext |plaintext )?(?P<secret>\S+)'
+  - '^\s*ntp authentication-key \d+ \S+ (?:ciphertext )?(?P<secret>\S+)'
+facts:
+  command: show system
+  version: 'ArubaOS-CX Version\s*:\s*(\S+)'
+  model: 'Product Name\s*:\s*(.+?)\s*$'
+  serial: 'Chassis Serial Nbr\s*:\s*(\S+)'
+detect: ['ArubaOS-CX', 'AOS-CX']
+detect_command: show version
+dangerous+:
+  - '^\s*(?:shutdown|no ip address|no vlan|no routing)\b'
+  - '^\s*(?:no )?vsx\b'
+multiline:
+  - {start: '^\s*banner \S+ (?P<delim>\S)', end: delim}
+safety:
+  kind: timed_revert
+  label: Checkpoint with automatic rollback
+  detail: The switch returns to its earlier config unless Patina logs in again and confirms within the time limit. An early 10.04 release was reported not to do this after the admin session dropped.
+  before: ['checkpoint auto {minutes}']
+  confirm: [checkpoint auto confirm]
+  abort_waits: true
+restore:
+  method: delta
+  negate: 'no '
+  section_exit: exit
+  overwrite:
+    - '^(hostname|description|ip address|mtu|name|vlan access|vlan trunk native|timezone|clock timezone|snmp-server system-\S+|user \S+|session-timeout|speed|ip mtu)\b'
+  ordered: []
+  no_remove: ['^interface (?!vlan|loopback|lag)', '^vlan 1$', '^!Version']
+  skip: ['^\s*!', '^Current configuration', '^\s*$']
+syslog_change: '(?i)(?:config(?:uration)? (?:change|updated)|AAA.*\bconfigure\b)'

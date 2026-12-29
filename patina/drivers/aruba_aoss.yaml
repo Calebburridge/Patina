@@ -1,0 +1,46 @@
+name: aruba_aoss
+label: Aruba AOS-S (ProCurve)
+vendor: Aruba
+extends: _base
+enable: {command: enable, username: '(?i)(?:username|login name):\s*$', password: '(?i)password:\s*$', failure: '(?i)(?:invalid password|unable to verify|not allowed)'}
+paging: {disable: [no page, terminal width 511], more: '-- MORE --[^\n]*$'}
+commands: {running: [show running-config], startup: [show config]}
+complete: {method: double_read, must_contain: ['(?m)^; .*Configuration Editor', '(?m)^hostname '], min_lines: 6}
+save: {command: write memory}
+errors:
+  - '(?i)^\s*(?:invalid input|incomplete input|ambiguous input|module not present|unknown command)'
+  - '(?i)^\s*(?:error|failed|cannot|unable to|not (?:allowed|supported|authorized))\b'
+warnings: ['(?i)^\s*(?:warning|note|the .* will)']
+strip: ['^Running configuration:\s*$', '^Startup configuration:\s*\d*\s*$']
+noise: ['^; Ver #']
+secrets:
+  - '^\s*password (?:manager|operator)(?: user-name \S+)? (?:sha1|sha256|plaintext) (?P<secret>\S+)'
+  - '^\s*snmp-server community (?P<secret>\S+)'
+  - '^\s*snmp-server host \S+ community (?P<secret>\S+)'
+  - '^\s*snmpv3 user \S+ auth \S+ (?P<secret>\S+)'
+  - '^\s*snmpv3 user .* priv \S+ (?P<secret>\S+)'
+  - '^\s*(?:tacacs|radius)-server .*?key (?P<secret>\S+)'
+facts:
+  command: show system
+  version: '(?:Software revision|Software Version)\s*:\s*(\S+)'
+  model: ''
+  serial: 'Serial Number\s*:\s*(\S+)'
+detect: ['(?i)procurve', '(?i)Image stamp:', 'ArubaOS-Switch']
+detect_command: show version
+dangerous+:
+  - '^\s*no vlan\b'
+  - '^\s*(?:no untagged|no tagged|disable|no ip address)\b'
+safety: {kind: none, label: No built-in rollback on AOS-S, detail: Each line takes effect at once. An unsaved change is lost if the switch reboots.}
+restore:
+  method: delta
+  negate: 'no '
+  section_exit: exit
+  overwrite:
+    - '^(hostname|name|ip address|ip default-gateway|time timezone|snmp-server location|snmp-server contact|speed-duplex|console idle-timeout)\b'
+    - '^(password (?:manager|operator))\b'
+  ordered: []
+  no_remove: ['^interface ', '^vlan 1$', '^;', '^module ']
+  skip: ['^;', '^\s*exit\s*$', '^\s*$', '^module ']
+syslog_change: '(?i)(?:config(?:uration)? (?:has )?chang|mgr:\s+SME .*\b(?:write|config))'
+comment: '^\s*;'
+notes: 'Password hashes appear in the config only when "include-credentials" is set on the switch. Without it, a restore cannot bring local passwords back.'

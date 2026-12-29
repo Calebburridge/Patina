@@ -1,0 +1,47 @@
+name: dell_os9
+label: Dell OS9 (FTOS)
+vendor: Dell
+extends: _base
+enable: {command: enable, password: '(?i)password:\s*$', failure: '(?i)(?:% ?error: access denied|access denied)'}
+prompts:
+  config: '{host}\((?:conf|config)[^)\n]{0,60}\)#'
+paging: {disable: [terminal length 0], more: '--More--[^\n]*$'}
+commands: {running: [show running-config], startup: [show startup-config]}
+config_mode: {enter: configure, exit: end}
+complete: {method: end_marker, end: '^end\s*$', must_contain: ['(?m)^! Version ', '(?m)^hostname \S'], min_lines: 8}
+save: {command: write memory, timeout: 120}
+errors:
+  - '(?i)^\s*% ?error\b'
+  - '(?i)^\s*% ?(?:invalid|incomplete|ambiguous|unrecognized)'
+warnings: ['(?i)^\s*%? ?warning']
+strip: ['^Current Configuration \.\.\.']
+noise:
+  - '^! Last configuration change at '
+  - '^! Startup-config last updated at '
+secrets:
+  - '^\s*enable (?:password|secret)(?: level \d+)?(?: \d+)? (?P<secret>\S+)'
+  - '^\s*username \S+ (?:password|secret)(?: \d+)? (?P<secret>\S+)'
+  - '^\s*snmp-server community (?P<secret>\S+)'
+  - '^\s*(?:tacacs|radius)-server .*?key(?: \d+)? (?P<secret>\S+)'
+  - '^\s*password(?: \d+)? (?P<secret>\S+)'
+facts:
+  command: show version
+  version: '(?:Application|OS) Software Version:\s*(\S+)'
+  model: 'System Type:\s*(\S+)'
+  serial: ''
+detect: ['Dell (?:Force10 )?(?:Networking )?(?:Real Time )?(?:OS|Operating System)(?!10)', 'Force10']
+dangerous+:
+  - '^\s*(?:shutdown|no ip address|no tagged|no untagged|no interface vlan)\b'
+multiline:
+  - {start: '^\s*banner \S+ (?P<delim>\S)', end: delim}
+safety: {kind: none, label: No built-in rollback used on OS9, detail: Each line takes effect at once. An unsaved change is lost if the switch reloads.}
+restore:
+  method: delta
+  negate: 'no '
+  section_exit: exit
+  overwrite:
+    - '^(hostname|description|mtu|ip address|name|speed|duplex|clock timezone|exec-timeout|enable (?:password|secret)|username \S+|logging buffered)\b'
+  ordered: []
+  no_remove: ['^interface (?:TenGigabitEthernet|GigabitEthernet|fortyGigE|ManagementEthernet)', '^interface Vlan 1$', '^! Version', '^boot ', '^stack-unit', '^line ', '^redundancy']
+  skip: ['^\s*!', '^\s*$', '^end\s*$', '^Current Configuration']
+syslog_change: '%SYS-5-CONFIG_I'

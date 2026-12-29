@@ -1,0 +1,30 @@
+# Progress against the brief
+
+Re-read this and CLAUDE.md after any break.
+
+## Foundations
+- [x] Push access to GitHub, SHA-256 checkout in Actions
+- [x] Research (docs/RESEARCH.md)
+- [x] Simulator: 11 platforms, SSH + Telnet, state, 17 faults
+- [x] Drivers: IOS, IOS-XE/9800, NX-OS, ASA, Junos, AOS-CX, AOS-S, Comware, OS10, OS9, generic
+- [x] Session engine, capture validation, push with safety nets, restore
+
+## Must-haves
+- [x] Inventory, CSV, discovery
+- [x] Backups on demand and scheduled, startup compare, retention
+- [x] Diffs
+- [x] Push: preview, confirm, canary, batches, threshold, after-backup
+- [x] Restore
+- [x] Terminal
+- [x] Config search
+- [x] Compliance
+- [x] Change alerts: email, webhook
+- [x] Users, roles, audit
+- [x] Security: encryption, masking, host keys, localhost, first-run admin
+- [x] UI: light/dark, shortcuts, empty/loading/error states
+
+## Delivery
+- [x] Tests and CI on Windows and Linux
+- [x] README, DECISIONS, docs/
+- [x] Pass 1, Pass 2, Pass 3 in docs/VERIFICATION.md
+- [ ] PR open (needs a GitHub sign-in; CI is green on the branch)

@@ -1,0 +1,51 @@
+# Defaults every driver inherits unless it sets its own value.
+# A key ending in "+" appends to the inherited list instead of replacing it.
+name: _base
+label: Base
+vendor: ""
+abstract: true
+# {host} is replaced by the learned hostname, or by host_pattern before it is known.
+host_pattern: '[A-Za-z0-9][\w.\-/:@]*'
+prompts:
+  user: '{host}>'
+  privileged: '{host}#'
+  config: '{host}\([^)\n]{1,60}\)#'
+login:
+  username: '(?i)(?:user ?name|login)\s*:\s*$'
+  password: '(?i)pass(?:word|code)[^\n:]*:\s*$'
+  failure: '(?i)(?:login (?:invalid|incorrect|failed)|authentication failed|access denied|bad (?:password|secrets)|invalid (?:password|login)|incorrect password|% ?login invalid)'
+  press_key: '(?i)press (?:any key|enter|return)[^\n]*$'
+enable: null
+paging:
+  disable: []
+  more: '(?i)(?:<?-{2,} ?\(?more[^\n]*|press any key to continue[^\n]*|\(q\)uit[^\n]*)$'
+  key: ' '
+config_mode: {enter: configure terminal, exit: end}
+commands: {running: [show running-config], startup: []}
+complete: {method: double_read, must_contain: [], min_lines: 5}
+save: null
+save_note: Patina knows no command that saves the startup config on this platform.
+errors: []
+warnings: []
+capture_errors:
+  - '(?i)^\s*%? ?(?:command )?authorization failed'
+  - '(?i)^\s*%? ?permission denied'
+  - '(?i)^\s*(?:error|%).{0,20}(?:invalid (?:input|command)|unrecognized|not authorized|access denied)'
+strip: []
+noise: []
+secrets: []
+facts: {}
+detect: []
+confirmations:
+  - {match: '\[confirm\]\s*$', answer: ''}
+  - {match: '(?i)\((?:y/n|yes/no)\)\s*[?:]?\s*$', answer: 'y'}
+  - {match: '(?i)\[(?:y/n|yes/no)[^\]]*\]\s*[?:]?\s*$', answer: 'y'}
+dangerous:
+  - '(?i)^\s*(?:do\s+)?(?:reload|reboot|boot system|erase|delete|format|write erase|factory-reset)\b'
+multiline: []
+safety: {kind: none, label: No built-in rollback on this platform, detail: A change takes effect line by line and stays until someone reverses it.}
+restore: null
+syslog_change: ''
+startup_ignore_sections: []
+comment: '^\s*!'
+notes: ''

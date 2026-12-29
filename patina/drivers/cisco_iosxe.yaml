@@ -1,0 +1,19 @@
+name: cisco_iosxe
+label: Cisco IOS-XE (incl. Catalyst 9800)
+vendor: Cisco
+extends: cisco_ios
+detect: ['Cisco IOS XE Software', 'Cisco IOS Software \[', 'IOS-XE']
+secrets+:
+  - '^\s*security wpa psk set-key (?:ascii|hex)(?: \d+)? (?P<secret>\S+)'
+  - '^\s*(?:mgmtuser username \S+ )password(?: \d+)? (?P<secret>\S+)'
+  - '^\s*dot1x username \S+ password(?: \d+)? (?P<secret>\S+)'
+dangerous+:
+  - '^\s*no (?:wlan|wireless|ap)\b'
+  - '^\s*wireless management interface'
+  - '^\s*ap country'
+facts:
+  command: show version
+  version: 'Version ([^\s,]+)'
+  model: '(?im)^cisco (\S+) .*(?:processor|bytes of memory)'
+  serial: '(?m)^(?:Processor board ID|System Serial Number\s*:) *(\S+)'
+notes: On Catalyst 9800 controllers, changing a WLAN or policy profile can drop connected clients. Join certificates and AP images are not part of the running config.
