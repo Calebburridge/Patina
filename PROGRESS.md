@@ -24,7 +24,7 @@ Re-read this and CLAUDE.md after any break.
 - [x] UI: light/dark, shortcuts, empty/loading/error states
 
 ## Delivery
-- [ ] Tests and CI on Windows and Linux
+- [x] Tests and CI on Windows and Linux
 - [x] README, DECISIONS, docs/
 - [x] Pass 1, Pass 2, Pass 3 in docs/VERIFICATION.md
-- [ ] PR open, CI green
+- [ ] PR open (needs a GitHub sign-in; CI is green on the branch)
