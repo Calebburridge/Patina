@@ -35,7 +35,16 @@ class _Server(asyncssh.SSHServer):
 
     def validate_password(self, username, password):
         d = self.dev
+        d.auth_log.append("password")
         return d.fault != "auth_fail" and username == d.username and password == d.password
+
+    def public_key_auth_supported(self):
+        return bool(self.dev.authorized_key)
+
+    def validate_public_key(self, username, key):
+        self.dev.auth_log.append("key")
+        want = asyncssh.import_public_key(self.dev.authorized_key)
+        return username == self.dev.username and key.public_data == want.public_data
 
     def kbdint_auth_supported(self):
         return bool(self.dev.spec.get("kbdint"))

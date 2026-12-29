@@ -28,3 +28,9 @@ Re-read this and CLAUDE.md after any break.
 - [x] README, DECISIONS, docs/
 - [x] Pass 1, Pass 2, Pass 3 in docs/VERIFICATION.md
 - [ ] PR open (needs a GitHub sign-in; CI is green on the branch)
+
+## After 1.0
+
+- [x] 1.0 merged into `main` (pull request 1)
+- [x] Credential hardening: key in the system's keystore, passwords decrypted only for the login and wiped, SSH keys preferred,
+      recovery file (branch `build/credential-hardening`)

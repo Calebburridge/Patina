@@ -12,7 +12,9 @@ import regex
 from . import textproc
 from .driver import RE_TIMEOUT, Driver, compile_re
 from .errors import AuthError, CommandError, DeviceTimeout, SessionLost
+from .secret import Secret
 from .transport import HostKeyCheck, SSHTransport, Target, TelnetTransport, Transport
+from .vault import VaultError
 
 TAIL = 600
 
@@ -79,7 +81,7 @@ class DeviceSession:
             assert self.io
             data = await asyncio.wait_for(self.io.read(), wait)
         except (TimeoutError, asyncio.TimeoutError):
-            seen = self._tail().strip()
+            seen = self.target.scrub(self._tail().strip())
             why = (f"sent nothing for {silence:g} s" if deadline - time.monotonic() > 0.5
                    else "did not finish in the time allowed")  # fmt: skip
             raise DeviceTimeout(f"{self.addr} {why} while {doing}." + (f' Last line seen: "{seen[:120]}".' if seen else ""),
@@ -97,6 +99,18 @@ class DeviceSession:
             self.io.write(text)
         except SessionLost:
             raise SessionLost(f"{self.addr} closed the session.") from None
+
+    async def _send_secret(self, secret: Secret) -> None:
+        """Decrypt, send, wipe."""
+        assert self.io
+        try:
+            with secret.use() as buf:
+                await self.io.write_secret(buf)
+        except SessionLost:
+            raise SessionLost(f"{self.addr} closed the session.") from None
+        except VaultError as exc:
+            raise AuthError(f"A saved password for {self.target.username} cannot be read: {exc}", "Enter it again in the credential.") from None
+        self._send("\n")
 
     def _prompt_re(self, modes: tuple[str, ...], any_host: bool = False) -> regex.Pattern:
         host = None if any_host else self.host
@@ -145,7 +159,10 @@ class DeviceSession:
                                         "Check the credential assigned to this device or its group.")  # fmt: skip
                     sent_pass += 1
                     self.buf = ""
-                    self._send(self.target.password + "\n")
+                    if not self.target.password:
+                        raise AuthError(f"{self.addr} asks for a password, but the credential has none.",
+                                        "Telnet cannot use SSH keys. Add a password to the credential, or use SSH.")  # fmt: skip
+                    await self._send_secret(self.target.password)
                     continue
                 if user_re.search(tail, timeout=RE_TIMEOUT):
                     if sent_user:
@@ -166,7 +183,7 @@ class DeviceSession:
                 await self._pull(min(deadline, time.monotonic() + 4), 4, "logging in")
             except DeviceTimeout:
                 if time.monotonic() >= deadline or nudged >= 4:
-                    seen = self._tail().strip()
+                    seen = self.target.scrub(self._tail().strip())
                     raise DeviceTimeout(
                         f"{self.addr} accepted the connection but never showed a {d.label} prompt."
                         + (f' Last line seen: "{seen[:120]}".' if seen else " It sent nothing."),
@@ -236,7 +253,9 @@ class DeviceSession:
                                     "Add an enable password to the credential.")  # fmt: skip
                 sent = True
                 self.buf = ""
-                self._send((self.target.enable_password or self.target.password) + "\n")
+                secret = self.target.enable_password or self.target.password
+                assert secret
+                await self._send_secret(secret)
             elif user_re and user_re.search(tail, timeout=RE_TIMEOUT):
                 self.buf = ""
                 self._send(self.target.username + "\n")

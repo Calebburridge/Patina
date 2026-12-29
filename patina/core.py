@@ -9,17 +9,18 @@ import time
 from collections import OrderedDict
 from pathlib import Path
 
+import asyncssh
 import jinja2
 import jinja2.sandbox
 import regex
 
-from . import diffing, textproc
+from . import diffing, keystore, textproc
 from .driver import RE_TIMEOUT, Driver, DriverError, Registry, compile_re
 from .errors import PolicyError
 from .ops import Capture, startup_differs
+from .secret import Secret, wipe
 from .session import DeviceSession, Timeouts
 from .transport import Target
-from .vault import Vault, VaultError
 
 log = logging.getLogger("patina")
 
@@ -40,18 +41,39 @@ class Core:
         self.home, self.demo = home, demo
         home.mkdir(parents=True, exist_ok=True)
         self.db = Database(home / "patina.db")
-        canary = self.db.val("SELECT value FROM settings WHERE key='_canary'")
-        self.vault = Vault.open(home / "patina.key", may_create=canary is None)
-        if canary is None:
-            self.db.set_setting("_canary", self.vault.seal(b"patina", "canary").hex())
-        elif self.vault.unseal(bytes.fromhex(json.loads(canary)), "canary") != b"patina":
-            raise VaultError("The key file does not match this database.")
+        try:
+            self.vault, self.key = keystore.unlock(home, self.db)
+        except BaseException:
+            self.db.close()
+            raise
+        self._update_keys()
         (home / "drivers").mkdir(exist_ok=True)
         self.registry = Registry(home / "drivers")
         self.masker = textproc.Masker(self.vault.mask_key)
         self._masked: OrderedDict[int, str] = OrderedDict()
         self._masked_lock = threading.Lock()
         self._seed()
+
+    def seal_key(self, key: asyncssh.SSHKey) -> dict:
+        """The columns for a private key. It is stored without a passphrase, because the vault already encrypts it, and a
+        passphrase kept next to it would only be one more secret to lose."""
+        buf = bytearray(key.export_private_key())
+        try:
+            return {"private_key": self.vault.seal(buf, "cred:private_key"), "key_passphrase": None,
+                    "public_key": key.export_public_key().decode().strip()}  # fmt: skip
+        finally:
+            wipe(buf)
+
+    def _update_keys(self) -> None:
+        """Patina 1.0 did not record the public half, and kept the passphrase."""
+        for c in self.db.all("SELECT * FROM credentials WHERE private_key IS NOT NULL AND public_key=''"):
+            try:
+                phrase = self.vault.unseal(c["key_passphrase"], "cred:key_passphrase") if c["key_passphrase"] else None
+                with self.secrets(c)[2].use() as k:
+                    key = asyncssh.import_private_key(k, phrase)
+                self.db.update("credentials", c["id"], **self.seal_key(key))
+            except (asyncssh.KeyImportError, asyncssh.KeyEncryptionError) as exc:
+                log.warning("the key in credential %s cannot be read: %s", c["name"], exc)
 
     def _seed(self) -> None:
         from .compliance import STARTER_RULES
@@ -121,6 +143,14 @@ class Core:
                               "Set one on the device or its group, or choose a default under Settings.")  # fmt: skip
         return c
 
+    def secrets(self, c: dict) -> list[Secret | None]:
+        """Password, enable password and private key, all still encrypted until the login needs them."""
+        def one(col: str) -> Secret | None:
+            blob = c[col]
+            return Secret(lambda: self.vault.unseal_secret(blob, f"cred:{col}")) if blob else None
+
+        return [one(col) for col in ("password", "enable", "private_key")]
+
     def target(self, d: dict) -> Target:
         c = self.credential(d)
         g = self.db.one("SELECT allow_legacy, allow_telnet FROM groups WHERE id=?", d["group_id"]) if d["group_id"] else {}
@@ -129,11 +159,7 @@ class Core:
                               "Telnet sends passwords in clear text. To accept that, turn on Allow Telnet for the device "
                               "or its group.")  # fmt: skip
 
-        def secret(col: str) -> str:
-            return self.vault.unseal(c[col], f"cred:{col}").decode() if c[col] else ""
-
-        return Target(d["host"], d["port"], d["protocol"], c["username"], secret("password"), secret("enable"),
-                      secret("private_key"), secret("key_passphrase"),
+        return Target(d["host"], d["port"], d["protocol"], c["username"], *self.secrets(c),
                       bool(d["allow_legacy"] or (g or {}).get("allow_legacy")), float(self.db.setting("connect_timeout")))  # fmt: skip
 
     def check_host_key(self, host: str, port: int, alg: str, fp: str, key: str) -> str | None:

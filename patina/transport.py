@@ -11,6 +11,8 @@ from dataclasses import dataclass
 import asyncssh
 
 from .errors import AlgorithmError, AuthError, ConnectError, DeviceTimeout, HostKeyError, SessionLost
+from .secret import Secret, wipe
+from .vault import VaultError
 
 # Offered only when the user has allowed legacy algorithms for the device or its group.
 LEGACY_KEX = ["diffie-hellman-group-exchange-sha1", "diffie-hellman-group14-sha1", "diffie-hellman-group1-sha1"]
@@ -60,16 +62,24 @@ class Target:
     port: int
     protocol: str  # "ssh" or "telnet"
     username: str = ""
-    password: str = ""
-    enable_password: str = ""
-    private_key: str = ""
-    key_passphrase: str = ""
+    password: Secret | None = None
+    enable_password: Secret | None = None
+    private_key: Secret | None = None
     allow_legacy: bool = False
     connect_timeout: float = 15.0
 
     @property
     def addr(self) -> str:
         return f"{self.host}:{self.port}"
+
+    def scrub(self, text: str) -> str:
+        """Hide the passwords in text a device sent, in case it echoed one."""
+        for s in (self.password, self.enable_password):
+            if s and text:
+                with s.use() as buf:
+                    if len(buf) >= 4:
+                        text = text.replace(buf.decode("utf-8", "replace"), "(hidden)")
+        return text
 
 
 # Called with (host, port, algorithm, fingerprint, public key text). Returns None if trusted,
@@ -82,6 +92,7 @@ class Transport:
 
     async def read(self) -> str: ...
     def write(self, data: str) -> None: ...
+    async def write_secret(self, data: bytearray) -> None: ...
     def resize(self, cols: int, rows: int) -> None: ...
     async def close(self) -> None: ...
 
@@ -90,6 +101,64 @@ class _Client(asyncssh.SSHClient):
     def __init__(self, target: Target, check: HostKeyCheck):
         self.target, self.check = target, check
         self.mismatch: tuple[str, str] | None = None
+        self.problem: AuthError | None = None
+        self.used: list[bytearray] = []
+        self.key_tried = self.password_sent = False
+
+    # AsyncSSH calls these only after the host key has been accepted. Nothing is decrypted before that.
+
+    def _open(self, secret: Secret) -> bytearray:
+        buf = secret.reveal()
+        self.used.append(buf)
+        return buf
+
+    def wipe(self) -> None:
+        for buf in self.used:
+            wipe(buf)
+        self.used.clear()
+
+    async def public_key_auth_requested(self):
+        if self.key_tried or not self.target.private_key:
+            return None
+        self.key_tried = True
+        try:
+            return await asyncio.to_thread(self._load_key)
+        except (asyncssh.KeyImportError, asyncssh.KeyEncryptionError, VaultError) as exc:
+            self.problem = AuthError(f"The saved private key for {self.target.username} cannot be read: {exc}.",
+                                     "Edit the credential and set the key again.")  # fmt: skip
+            return None
+        finally:
+            self.wipe()
+
+    def _load_key(self) -> asyncssh.SSHKey:
+        assert self.target.private_key
+        return asyncssh.import_private_key(self._open(self.target.private_key))
+
+    def password_auth_requested(self):
+        self.wipe()
+        if self.password_sent or self.problem or not self.target.password:
+            return None
+        self.password_sent = True
+        try:
+            return self._open(self.target.password)
+        except VaultError as exc:
+            self.problem = AuthError(f"The saved password for {self.target.username} cannot be read: {exc}", "Enter it again in the credential.")
+            return None
+
+    def kbdint_auth_requested(self) -> str | None:
+        return "" if self.target.password and not self.password_sent and not self.problem else None
+
+    def kbdint_challenge_received(self, name, instructions, lang, prompts):
+        if not prompts:
+            return []
+        asked = prompts[0][0].lower()
+        if len(prompts) == 1 and ("password" in asked or "passcode" in asked):
+            buf = self.password_auth_requested()
+            return None if buf is None else [buf]
+        return None
+
+    def auth_completed(self) -> None:
+        self.wipe()
 
     def validate_host_public_key(self, host, addr, port, key) -> bool:
         fp = key.get_fingerprint()
@@ -114,20 +183,15 @@ class SSHTransport(Transport):
             # Ask for the key type already on record, so a device with several keys is not a false alarm.
             same = [a for a in pick["key"] if a == known_alg or ("rsa" in known_alg and "rsa" in a)]
             pick["key"] = same + [a for a in pick["key"] if a not in same]
-        keys = None
-        if t.private_key:
-            try:
-                keys = [asyncssh.import_private_key(t.private_key, t.key_passphrase or None)]
-            except (asyncssh.KeyImportError, asyncssh.KeyEncryptionError) as exc:
-                raise AuthError(f"The saved private key for {t.username} cannot be read: {exc}.",
-                                "Edit the credential and paste the key again.") from None  # fmt: skip
+        # Sign with SHA-1 (ssh-rsa) only when the user has allowed legacy algorithms.
+        signing = MODERN_KEYS + (LEGACY_KEYS if t.allow_legacy else [])
         client = _Client(t, check)
         who = f"user {t.username} on {t.addr}"
         try:
             conn = await asyncio.wait_for(
                 asyncssh.connect(
                     t.host, t.port, client_factory=lambda: client, username=t.username,
-                    password=t.password or None, client_keys=keys, known_hosts=((), (), ()), config=None,
+                    client_keys=None, signature_algs=signing, known_hosts=((), (), ()), config=None,
                     agent_path=None, x509_trusted_certs=None, gss_host=None, kex_algs=pick["kex"],
                     encryption_algs=pick["enc"], mac_algs=pick["mac"], server_host_key_algs=pick["key"],
                     compression_algs=["none"], keepalive_interval=20, keepalive_count_max=3,
@@ -142,9 +206,15 @@ class SSHTransport(Transport):
                     "Host keys. If not, someone may be intercepting the connection.") from None  # fmt: skip
             raise HostKeyError(f"The host key of {t.addr} could not be verified.") from None
         except asyncssh.PermissionDenied:
-            method = "key and password" if keys and t.password else "private key" if keys else "password"
-            raise AuthError(f"Authentication failed for {who} ({method} rejected).",
-                            "Check the credential assigned to this device or its group.") from None  # fmt: skip
+            if client.problem:
+                raise client.problem from None
+            method = "key and password" if t.private_key and t.password else "private key" if t.private_key else "password"
+            hint = "Check the credential assigned to this device or its group."
+            if t.private_key:
+                hint += " For a key, check that its public half is installed on the device for this user."
+                if not t.allow_legacy:
+                    hint += ' Older devices accept RSA keys only with "Allow legacy SSH" turned on.'
+            raise AuthError(f"Authentication failed for {who} ({method} rejected).", hint) from None
         except asyncssh.KeyExchangeFailed as exc:
             hint = ("The device offers no algorithm Patina supports, even with legacy algorithms allowed."
                     if t.allow_legacy else
@@ -165,6 +235,8 @@ class SSHTransport(Transport):
             raise ConnectError(f"SSH to {t.addr} failed: {exc.reason}.") from None
         except OSError as exc:
             raise _os_error(t, exc, "SSH") from None
+        finally:
+            client.wipe()
         used = [str(v) for v in (conn.get_extra_info("send_cipher"), conn.get_extra_info("send_mac"))
                 if v in LEGACY_CIPHERS or v in ("hmac-md5", "hmac-sha1-96")]  # fmt: skip
         try:
@@ -187,6 +259,13 @@ class SSHTransport(Transport):
     def write(self, data: str) -> None:
         try:
             self.proc.stdin.write(data.encode())
+        except (BrokenPipeError, OSError, asyncssh.Error) as exc:
+            raise SessionLost(str(exc)) from None
+
+    async def write_secret(self, data: bytearray) -> None:
+        """AsyncSSH encrypts its own copy before this returns, so the caller can wipe the buffer straight away."""
+        try:
+            self.proc.stdin.write(data)
         except (BrokenPipeError, OSError, asyncssh.Error) as exc:
             raise SessionLost(str(exc)) from None
 
@@ -288,6 +367,18 @@ class TelnetTransport(Transport):
         if self.writer.is_closing():
             raise SessionLost("closed")
         self.writer.write(data.replace("\n", "\r\n").encode().replace(b"\xff", b"\xff\xff"))
+
+    async def write_secret(self, data: bytearray) -> None:
+        """Returns once the bytes have left the buffer, because the caller wipes them next."""
+        if self.writer.is_closing():
+            raise SessionLost("closed")
+        self.writer.write(data)
+        for _ in range(500):
+            if not self.writer.transport.get_write_buffer_size():
+                return
+            await asyncio.sleep(0.01)
+        self.writer.transport.abort()
+        raise SessionLost("the device stopped accepting input")
 
     def resize(self, cols: int, rows: int) -> None:
         self.term = (cols, rows)

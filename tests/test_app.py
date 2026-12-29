@@ -663,7 +663,7 @@ async def test_no_secret_leaves_the_vault(make_app, tmp_path, caplog):
         for s in secrets:
             assert s not in text, f"{s!r} leaked in {url}"
     assert not any(s in caplog.text for s in secrets)
-    disk = b"".join(p.read_bytes() for p in (tmp_path / "home").rglob("*") if p.is_file() and p.name != "patina.key")
+    disk = b"".join(p.read_bytes() for p in (tmp_path / "home").rglob("*") if p.is_file())
     for s in secrets:
         assert s.encode() not in disk, f"{s!r} is readable on disk"
     assert b"GigabitEthernet" not in disk, "configs are stored encrypted"
@@ -687,16 +687,16 @@ async def test_host_key_change_blocks_logins_until_accepted(make_app):
 async def test_wrong_or_missing_key_file(tmp_path):
     from patina.core import Core
 
-    c = Core(tmp_path)
+    c = Core(tmp_path / "home")
     c.db.close()
-    key = tmp_path / "patina.key"
+    (key,) = (tmp_path / "keys").glob("*.key")
     good = key.read_bytes()
     key.unlink()
     with pytest.raises(vault.VaultError):
-        Core(tmp_path)
+        Core(tmp_path / "home")
     assert not key.exists(), "a new key must not silently replace a lost one"
     key.write_bytes(good)
-    Core(tmp_path).db.close()
+    Core(tmp_path / "home").db.close()
 
 
 async def test_noise_filters_can_be_switched(make_app):

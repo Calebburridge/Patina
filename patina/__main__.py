@@ -20,6 +20,7 @@ import webbrowser
 from pathlib import Path
 
 from . import __version__
+from .secret import harden_process
 
 
 def default_home() -> Path:
@@ -74,6 +75,7 @@ def serve(args, demo: bool = False) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     for noisy in ("asyncssh", "httpx", "httpcore"):
         logging.getLogger(noisy).setLevel(logging.ERROR)
+    harden_process()
     try:
         core = Core(home, demo)
     except (VaultError, RuntimeError) as exc:
@@ -103,6 +105,10 @@ def serve(args, demo: bool = False) -> int:
         print(f"\n  Patina {__version__} is running at {url}")
         if demo:
             print(f"  Demo mode: {args.devices} simulated devices. Nothing on your network is contacted.")
+        if not core.key.strong:
+            print(f"  Note: this system offers no keystore, so the master key is in {core.key.label}.")
+        if not demo and not core.db.setting("_recovery_saved_at"):
+            print("  Note: no recovery file yet. Without one, a lost computer means lost backups. Run: export-key FILE")
         if code:
             print(f"  Setup code for the first admin account: {code}")
         print("  Press Ctrl+C to stop.\n", flush=True)
@@ -268,8 +274,88 @@ def reset(args) -> int:
         if input("Type DELETE to continue: ").strip() != "DELETE":
             print("Nothing was deleted.")
             return 1
+    forget_key(home)
     shutil.rmtree(home)
     print(f"Deleted {home}.")
+    return 0
+
+
+def forget_key(home: Path) -> None:
+    from .db import Database
+    from .keystore import forget
+    from .vault import VaultError
+
+    if (home / "patina.db").exists():
+        db = Database(home / "patina.db")
+        try:
+            forget(db)
+        except VaultError as exc:
+            print(f"The master key was not removed: {exc}")
+        finally:
+            db.close()
+
+
+def ask_passphrase(again: bool) -> str:
+    p = getpass.getpass("Passphrase for the recovery file (12 characters or more): " if again else "Passphrase of the recovery file: ")
+    if again and p != getpass.getpass("Again: "):
+        raise ValueError("the two passphrases differ.")
+    return p
+
+
+def export_key(args) -> int:
+    """Write a recovery file, or hand the bare key to another program such as systemd-creds."""
+    import base64
+
+    from .db import Database
+    from .keystore import current_key, export_recovery, mark_exported
+    from .secret import wipe
+    from .vault import VaultError, restrict
+
+    home = args.home / "data"
+    if not (home / "patina.db").exists():
+        return fail(f"no database in {home}.")
+    if args.raw and sys.stdout.isatty():
+        return fail("--raw prints the bare key, so it only writes into a pipe.")
+    if not args.raw and (not args.file or args.file.exists()):
+        return fail(f"{args.file} already exists." if args.file else "name a file to write.")
+    db = Database(home / "patina.db")
+    try:
+        if args.raw:
+            key = current_key(home, db)
+            print(base64.b64encode(key).decode())
+            wipe(key)
+            db.audit("command line", "key.export", "raw")
+            return 0
+        text = export_recovery(home, db, ask_passphrase(True))
+        args.file.write_text(text, encoding="ascii")
+        restrict(args.file)
+        mark_exported(db)
+        db.audit("command line", "key.export", "recovery file")
+    except (VaultError, ValueError, OSError) as exc:
+        return fail(str(exc))
+    finally:
+        db.close()
+    print(f"Saved {args.file}. Keep it and its passphrase away from this computer, and not next to a copy of the database.")
+    return 0
+
+
+def import_key(args) -> int:
+    from .db import Database
+    from .keystore import import_recovery
+    from .vault import VaultError
+
+    home = args.home / "data"
+    if not (home / "patina.db").exists():
+        return fail(f"no database in {home}. Copy your data folder there first.")
+    db = Database(home / "patina.db")
+    try:
+        where = import_recovery(db, args.file.read_text(encoding="ascii"), ask_passphrase(False))
+        db.audit("command line", "key.import", where)
+    except (VaultError, ValueError, OSError) as exc:
+        return fail(str(exc))
+    finally:
+        db.close()
+    print(f"The master key is now in {where}.")
     return 0
 
 
@@ -352,6 +438,11 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--yes", action="store_true", help="do not ask")
     s = sub.add_parser("reset-password", help="set a new password for a user")
     s.add_argument("username")
+    s = sub.add_parser("export-key", help="save the master key in a recovery file, protected by a passphrase")
+    s.add_argument("file", nargs="?", type=Path)
+    s.add_argument("--raw", action="store_true", help="write the bare key into a pipe, for systemd-creds")
+    s = sub.add_parser("import-key", help="bring the master key back from a recovery file")
+    s.add_argument("file", type=Path)
     s = sub.add_parser("gen-cert", help="make a self-signed HTTPS certificate")
     s.add_argument("names", nargs="+", help="host names and addresses it should cover")
     s = sub.add_parser("sim", help="control the demo's simulated devices")
@@ -362,6 +453,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "demo" and not 1 <= args.devices <= 2000:
         return fail("choose from 1 to 2000 devices.")
     run = {"start": serve, "demo": lambda a: serve(a, True), "stop": stop, "reset": reset, "reset-password": reset_password, "gen-cert": gen_cert,
+           "export-key": export_key, "import-key": import_key,
            "sim": sim_command}  # fmt: skip
     return run[args.cmd](args)
 

@@ -107,3 +107,37 @@ uninstall. The Python environment was built with `uv` there. Without `python3-ve
 - Email was tested against a local test server, not a real mail provider.
 - One Patina uses one database. There is no high availability.
 - The interface was tested in Edge and Chromium only.
+
+## Credential check, after 1.0
+
+**Asked:** are device logins encrypted with AES-256-GCM, is the key kept apart from the database, and are passwords in memory only
+while logging in?
+
+**Found in 1.0.** Encryption was AES-256-GCM. The rest fell short:
+
+| Problem | Fix |
+|---|---|
+| The master key was readable text in `patina.key`, beside the database | It is in the system's keystore. The old file is moved and deleted |
+| Passwords were decrypted before connecting, and stayed in memory for the whole session | Decrypted when the device asks, then overwritten |
+| SSH keys with a passphrase in OpenSSH format could not be read, because a package was missing | `bcrypt` added |
+| The passphrase of an SSH key was stored next to it | No longer stored |
+| Losing the key file meant losing everything | Recovery file with a passphrase |
+
+**Memory scan** (Windows, simulator). A separate process logged in over SSH and Telnet, entered enable mode and kept both sessions
+open while its memory was searched for the two passwords:
+
+| Version | Copies of the login password | Copies of the enable password |
+|---|---|---|
+| 1.0 | 2 | 2 |
+| Now, three runs | 0 | 0 |
+| Control: one copy kept on purpose | 1, so the scan does find them | not kept |
+
+This is a measurement, not a guarantee. [ARCHITECTURE.md](ARCHITECTURE.md#data-and-secrets) lists what cannot be guaranteed.
+
+**Automated:** `tests/test_credentials.py` checks the encryption, the key's location, recovery, the move from 1.0, wiping after
+success and failure, that nothing is decrypted when a host key changes, SSH key logins, and debug traces at the highest level.
+
+`systemd-creds` was tried in WSL (systemd 259): the encrypted credential reached a user service intact.
+
+**Not proven:** a TPM was not used, and Patina itself was not run as that service. The key-install commands in the user guide were
+not tried on real devices.

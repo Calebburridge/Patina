@@ -18,6 +18,8 @@ The UI is Preact + htm, shipped as plain files with no build step.
 - A capture that is not proven complete is a failure. Never store it, never soften that check.
 - Never report a push as successful without parsing the output for errors and logging in again.
 - Whatever will be sent to a device must be shown in the preview first, exactly. If `ops.py` sends a new command, `ops.framing` has to list it.
+- Device logins stay a `Secret` until the login needs them. Use `with secret.use()`, never turn one into a `str`, and never log one.
+- Tests never touch the computer's keystore. `conftest.py` sets `PATINA_KEYSTORE`; only `test_the_real_keystore` uses it.
 - Secrets go through `vault.py`. Mask configs with `Masker` before they leave the API, unless an operator
   asks to reveal them, which is audited.
 - User-supplied regexes always run with a timeout (`regex` module, `RE_TIMEOUT`).

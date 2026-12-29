@@ -65,6 +65,8 @@ class SimDevice:
         self.cut_off = False
         self.reads = 0
         self.logins = 0
+        self.authorized_key = self.spec.get("authorized_key", "")
+        self.auth_log: list[str] = []
         self.commands: list[str] = []
         self.changed_at = self.saved_at = time.time() - 86400 * (index % 40 + 1)
         self.changed_by = "netops"

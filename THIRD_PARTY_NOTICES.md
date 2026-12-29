@@ -514,6 +514,7 @@ Installed from PyPI by the start script, not shipped in this repository. Version
 | annotated-types | 0.8.0 | MIT |
 | anyio | 4.16.0 | MIT |
 | asyncssh | 2.25.0 | EPL-2.0 OR GPL-2.0-or-later |
+| bcrypt | 5.1.0 | Apache-2.0 |
 | certifi | 2026.11.20 | MPL-2.0 |
 | cffi | 2.1.1 | MIT-0 |
 | click | 8.5.1 | BSD-3-Clause |
