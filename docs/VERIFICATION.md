@@ -9,7 +9,7 @@ written from public documentation. Expect real devices to show prompts, messages
 | | Result |
 |---|---|
 | Device, application and documentation tests | 288 passed |
-| Browser tests, in Edge on Windows | 22 passed |
+| Browser tests, in Edge on Windows | 23 passed |
 | 500 devices, and killing the program | 5 passed |
 | Known vulnerabilities in the locked dependencies (`pip-audit`) | None |
 | CI on Windows and Linux, with Python 3.12 and 3.14 | See the checks on the pull request |

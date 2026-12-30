@@ -662,3 +662,19 @@ async def test_reconnect_with_ctrl_r(make_app, browser):
     await p.until("() => document.querySelector('.ttabs .st.ok')")
     assert sessions() == 3
     assert not p.problems, p.problems
+
+
+async def test_navigation_works_the_moment_the_menu_appears(make_app, browser):
+    a = await make_app("ios")
+    p = await open_page(browser, a)
+    await p.go("/")
+    await p.fill("Username", "admin")
+    await p.p.locator("input[type=password]").first.fill("admin-password-1")
+    await p.p.evaluate("""() => new MutationObserver((_, o) => {
+        if (!document.querySelector('.rail')) return;
+        o.disconnect();
+        location.hash = '#/devices';
+    }).observe(document.body, { childList: true, subtree: true })""")
+    await p.click("Sign in")
+    await p.p.get_by_role("button", name="Import CSV", exact=True).wait_for()
+    assert not p.problems, p.problems

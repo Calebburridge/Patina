@@ -1,4 +1,4 @@
-import { html, render, app, api, can, go, useState, useEffect, useRef, useApi, useDebounced, useKeys, Toasts, Modal, Btn, Brand, plural, Fail, Field, Input, Loading, act, platform } from "./lib.js";
+import { html, render, app, api, can, go, useState, useEffect, useLayoutEffect, useRef, useApi, useDebounced, useKeys, Toasts, Modal, Btn, Brand, plural, Fail, Field, Input, Loading, act, platform } from "./lib.js";
 import { Overview } from "./overview.js";
 import { Devices, Device, Compare } from "./devices.js";
 import { Push, Preview } from "./push.js";
@@ -17,7 +17,8 @@ const NAV = [
 function useRoute() {
   const read = () => { const [path, query] = (location.hash.slice(1) || "/").split("?"); return { path, parts: path.split("/").filter(Boolean), query: Object.fromEntries(new URLSearchParams(query)) }; };
   const [r, set] = useState(read);
-  useEffect(() => { const f = () => set(read()); addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
+  // A layout effect, so that a click right after the page appears is not missed.
+  useLayoutEffect(() => { const f = () => set(read()); addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
   return r;
 }
 
