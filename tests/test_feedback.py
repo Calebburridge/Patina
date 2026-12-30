@@ -8,6 +8,7 @@ import time
 import pytest
 from conftest import ALL_KINDS
 
+from patina import demo
 from patina.compliance import STARTER_RULES, evaluate
 from patina.core import Core
 from patina.frameworks import FRAMEWORKS, LIBRARY, STARTER_CONTROLS
@@ -230,3 +231,16 @@ async def test_safety_net_is_explained_and_can_be_set_up(make_app):
     own = await a.plan([ios], "ntp server 10.9.9.9", options={"revert_minutes": 3})
     assert "configure terminal revert timer 3" in own["devices"][0]["frame"]["before"]
     assert (await a.run(own))["status"] == "ok"
+
+
+def test_a_demo_key_goes_even_if_the_database_cannot_be_read(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATINA_KEYSTORE", f"file:{tmp_path / 'keys'}")
+    home = tmp_path / "demo"
+    home.mkdir()
+    core = Core(home)
+    demo.remember_key(home, core.key.key_id)
+    core.db.close()
+    assert any((tmp_path / "keys").glob("*"))
+    (home / "patina.db").write_bytes(b"damaged" * 1000)
+    assert demo.wipe(home) == ""
+    assert not home.exists() and not any((tmp_path / "keys").glob("*"))

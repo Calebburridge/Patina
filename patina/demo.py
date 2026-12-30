@@ -18,6 +18,7 @@ from pathlib import Path
 from .keystore import forget_id, shred
 
 PID = "patina.pid"
+KEY = "patina.keyid"  # Which key to delete. Only its name, never the key.
 
 
 def wipe(home: Path) -> str:
@@ -26,7 +27,7 @@ def wipe(home: Path) -> str:
         return ""
     problem = ""
     try:
-        if key_id := _key_id(home / "patina.db"):
+        if key_id := _key_id(home):
             forget_id(key_id)
     except Exception as exc:  # Whatever went wrong with the key, the data itself still has to go.
         problem = f"The demo's key is still in the keystore ({exc})."
@@ -50,14 +51,29 @@ def wipe(home: Path) -> str:
     return f"{home} could not be deleted ({last}). Is something still using it?"
 
 
-def _key_id(db: Path) -> str:
-    """Read straight from the file, so that a damaged or newer database does not stop the cleanup."""
+def _key_id(home: Path) -> str:
+    """From a file of its own. Right after a kill, Windows can refuse to open the database for a moment."""
+    with contextlib.suppress(FileNotFoundError):
+        return (home / KEY).read_text(encoding="ascii")
+    db = home / "patina.db"
     if not db.exists():
         return ""
-    with contextlib.suppress(sqlite3.Error, ValueError), contextlib.closing(sqlite3.connect(db)) as c:
-        row = c.execute("SELECT value FROM settings WHERE key='_key_id'").fetchone()
-        return str(json.loads(row[0])) if row else ""
-    return ""
+    # Patina 1.0 had no such file, and a demo can be killed before it is written.
+    for wait in (0.1, 0.3, 1, 2, 0):
+        try:
+            with contextlib.closing(sqlite3.connect(db)) as c:
+                row = c.execute("SELECT value FROM settings WHERE key='_key_id'").fetchone()
+                return str(json.loads(row[0])) if row else ""
+        except sqlite3.Error as exc:
+            if "no such table" in str(exc):  # Killed before there was a key.
+                return ""
+            error = exc
+            time.sleep(wait)
+    raise error
+
+
+def remember_key(home: Path, key_id: str) -> None:
+    (home / KEY).write_text(key_id, encoding="ascii")
 
 
 def begin(home: Path) -> str:

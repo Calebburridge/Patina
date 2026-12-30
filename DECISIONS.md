@@ -169,3 +169,6 @@ It goes through the normal preview.
 network. Leaving the change unsaved gives the same way back, on purpose instead of by surprise.
 
 **51. `Ctrl+R` in an open terminal session goes to the device.** *Why:* IOS and Linux shells use it.
+
+**52. A demo writes down which key is its own, in a small file beside the database.** *Why:* for a moment after a kill, Windows can
+refuse to open the database, so the cleanup deleted the data but left the key. The file holds the key's name, never the key.

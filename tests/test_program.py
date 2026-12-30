@@ -184,7 +184,7 @@ def test_a_demo_leaves_nothing_behind(tmp_path):
     # Killed. The helper cleans up.
     use_it()
     p.kill()
-    assert gone(p), sorted(p.home.rglob("*"))
+    assert gone(p), [f.name for f in p.home.rglob("*")]
     # Left over from a power cut, or from Patina 1.0: the next start clears it, key included.
     (tmp_path / "demo" / "drivers").mkdir(parents=True)
     core = Core(tmp_path / "demo")
