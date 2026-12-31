@@ -41,3 +41,4 @@ Re-read this and CLAUDE.md after any break.
 - [x] 1.0.0 and 1.0.1 released. 1.0.1: a terminal that cannot connect says why
 - [x] Backups and the terminal used on real Cisco, Dell EMC and Juniper devices
 - [ ] Pushes, restores and safety nets on real devices
+- [x] 1.1.0 (branch `build/updates`): daily check for a new release, and updating from Settings

@@ -13,5 +13,5 @@ if not defined PY (
   echo Then open a new PowerShell window and run this again.
   exit /b 1
 )
-%PY% "%~dp0scripts\launch.py" %*
-exit /b %ERRORLEVEL%
+rem One line on purpose: an update can replace this file while it runs, and Windows reads it line by line.
+%PY% "%~dp0scripts\launch.py" %* & exit /b

@@ -20,6 +20,7 @@ from .driver import DriverError
 from .errors import PatinaError
 from .jobs import JobEngine
 from .scheduler import Scheduler
+from .updates import Updater
 
 log = logging.getLogger("patina")
 WEB = Path(__file__).parent / "web"
@@ -95,6 +96,7 @@ def create_app(core: Core, *, setup_code: str = "", allowed_hosts: set[str] | No
         if on_start:
             await on_start(app)
         yield
+        app.state.updates.stop()
         await app.state.scheduler.stop()
         await app.state.jobs.shutdown()
         core.db.close()
@@ -105,6 +107,7 @@ def create_app(core: Core, *, setup_code: str = "", allowed_hosts: set[str] | No
     app.state.jobs = JobEngine(core, app.state.alerts)
     app.state.scheduler = Scheduler(core, app.state.jobs)
     app.state.discovery = Discovery(core)
+    app.state.updates = Updater(core, app.state.jobs)
     app.state.throttle = Throttle()
     app.state.setup_code = setup_code
 

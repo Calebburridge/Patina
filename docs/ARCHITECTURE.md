@@ -26,11 +26,19 @@ scheduler.py ── jobs.py          alerts.py ── email, webhook
 | `demo.py` | Deletes the demo's data and key, before and after every demo |
 | `frameworks.py` | Frameworks, their controls, and the rules that go with them |
 | `brand.py` | Company name and logo |
+| `updates.py` | Looks for a new release, downloads it, and hands over to `scripts/launch.py` |
 | `compliance.py`, `discovery.py`, `scheduler.py`, `cron.py`, `alerts.py` | What their names say |
 | `web/` | The interface: Preact and htm, plain files, no build step |
 
 `patina_sim` simulates the devices. It never imports anything from `patina`. If both shared their patterns, the tests would
 prove nothing.
+
+## An update
+
+`updates.py` downloads the release and its packages while Patina runs. It then writes `runtime/update.json` and stops with exit code 75.
+`scripts/launch.py` copies the database, moves the clone forward, and starts the new version. **The new version deletes
+`update.json` once its server answers.** That is how the launcher knows that it works. If the file is still there when the program
+ends, the launcher puts the database and the old version back. Every later release has to keep this agreement.
 
 ## A backup
 

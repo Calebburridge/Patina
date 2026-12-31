@@ -75,6 +75,7 @@ function Shell({ refresh }) {
     else if (e.key === "g") g.current = Date.now();
     else if (Date.now() - g.current < 1200) { const n = NAV.find((x) => x && x[2] === e.key && (!x[3] || can(x[3]))); g.current = 0; if (n) go(n[0]); }
   }, []);
+  useEffect(() => { const t = setInterval(() => refreshState().catch(() => {}), 3600000); return () => clearInterval(t); }, []);  // An update may have been found.
   const flip = () => { const t = theme === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = t; localStorage.setItem("patina.theme", t); setTheme(t); };
   const id = Number(r.parts[1]);
   const denied = html`<div class="page"><${Fail} error=${new Error("Your role does not allow this page.")} /></div>`;
@@ -95,7 +96,7 @@ function Shell({ refresh }) {
     }
   };
   return html`<div class="shell"><aside class="rail"><${Brand} href="#/" />
-      <nav aria-label="Main">${NAV.map((n, i) => !n ? html`<hr key=${i} />` : (!n[3] || can(n[3])) && html`<a key=${n[0]} href=${"#" + n[0]} class=${"/" + top === n[0] ? "on" : ""} aria-current=${"/" + top === n[0] ? "page" : undefined}>${n[1]}${n[0] === "/jobs" && active.data?.total > 0 && html`<b title="Active jobs">${active.data.total}</b>`}</a>`)}</nav>
+      <nav aria-label="Main">${NAV.map((n, i) => !n ? html`<hr key=${i} />` : (!n[3] || can(n[3])) && html`<a key=${n[0]} href=${"#" + n[0]} class=${"/" + top === n[0] ? "on" : ""} aria-current=${"/" + top === n[0] ? "page" : undefined}>${n[1]}${n[0] === "/jobs" && active.data?.total > 0 && html`<b title="Active jobs">${active.data.total}</b>`}${n[0] === "/settings" && app.state.update && html`<b title=${`Patina ${app.state.update} is available`}>1</b>`}</a>`)}</nav>
       <div class="foot"><button class="link" onClick=${() => setOver("palette")}>Go to… <kbd>/</kbd></button><button class="link" onClick=${flip}>${theme === "dark" ? "Light" : "Dark"} theme</button><button class="link" onClick=${() => setOver("help")}>Shortcuts</button><span class="sub clip" title=${app.state.user.username}>${app.state.user.username} (${app.state.user.role})</span><button class="link" onClick=${() => setOver("password")}>Change password</button><button class="link" onClick=${async () => { await act(() => api("/logout", {})); refresh(); }}>Sign out</button></div></aside>
     <main class="main" ref=${main}>${app.state.demo && html`<div class="demo">Demo mode. ${app.state.real_devices ? `Patina connects to the ${plural(app.state.real_devices, "real device")} you added.` : "These devices are simulated, and nothing on your network is contacted."} Everything here is deleted when the demo stops.</div>`}${page()}${can("operator") && html`<${Terminals} shown=${top === "terminal"} open=${top === "terminal" ? id : 0} />`}</main>
     ${over === "palette" && html`<${Palette} onClose=${() => setOver(null)} />`}${over === "help" && html`<${Help} onClose=${() => setOver(null)} />`}${over === "password" && html`<${Password} onClose=${() => setOver(null)} />`}</div>`;

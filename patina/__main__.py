@@ -92,6 +92,7 @@ def serve(args, demo: bool = False) -> int:
     from .app import create_app
     from .core import Core
     from .demo import remember_key
+    from .updates import RESTART
     from .vault import VaultError
 
     home: Path = args.home / ("demo" if demo else "data")
@@ -135,6 +136,8 @@ def serve(args, demo: bool = False) -> int:
     shown = "localhost" if is_loopback(args.host) or args.host in ("0.0.0.0", "::") else args.host
     url = f"{'https' if tls else 'http'}://{shown}:{args.port}"
 
+    again = False
+
     async def on_start(app) -> None:
         print(f"\n  Patina {__version__} is running at {url}")
         if demo:
@@ -148,7 +151,7 @@ def serve(args, demo: bool = False) -> int:
         print("  Press Ctrl+C to stop.\n", flush=True)
         if demo and core.db.val("SELECT COUNT(*) FROM devices WHERE status='never'"):
             app.state.jobs.backup(core.select({"all": True}), "system", "First backup of the demo network", "scheduled")
-        if not args.no_browser and (os.environ.get("BROWSER") or "microsoft" not in platform.release().lower()):  # WSL has none.
+        if not args.no_browser and not os.environ.get("PATINA_RESTARTED") and (os.environ.get("BROWSER") or "microsoft" not in platform.release().lower()):  # WSL has none.
             asyncio.get_running_loop().run_in_executor(None, webbrowser.open, url)
 
         async def watch() -> None:
@@ -158,6 +161,18 @@ def serve(args, demo: bool = False) -> int:
             server.should_exit = True
 
         app.state.watch = asyncio.ensure_future(watch())
+        app.state.updates.restart = restart
+        app.state.up = asyncio.ensure_future(up(app))
+
+    async def up(app) -> None:
+        while not server.started:
+            await asyncio.sleep(0.05)
+        app.state.updates.started()
+        app.state.updates.start()
+
+    def restart() -> None:
+        nonlocal again
+        again = server.should_exit = True
 
     app = create_app(core, setup_code=code, allowed_hosts=allowed, on_start=on_start)
     config = uvicorn.Config(app, host=args.host, port=args.port, log_level="warning", access_log=False, ssl_certfile=args.tls_cert,
@@ -176,8 +191,17 @@ def serve(args, demo: bool = False) -> int:
             stop_sim(sim)
         if not demo:  # The demo's cleanup removes it last.
             pid.unlink(missing_ok=True)
-        print("Patina has stopped.")
+        print("Patina is restarting for an update." if again else "Patina has stopped.", flush=True)
+    if again:
+        return RESTART
     return 0 if server.started else 1
+
+
+def relaunch() -> int:
+    """On Linux the launcher became this process, so this process becomes the launcher again."""
+    launcher = Path(__file__).resolve().parent.parent / "scripts" / "launch.py"
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONSAFEPATH")} | {"PATINA_RESTARTED": "1"}
+    os.execve(os.environ["PATINA_LAUNCHER"], [os.environ["PATINA_LAUNCHER"], str(launcher), *sys.argv[1:]], env)  # noqa: S606
 
 
 # -- demo ------------------------------------------------------------------------------------------
@@ -491,7 +515,10 @@ def main(argv: list[str] | None = None) -> int:
     run = {"start": serve, "demo": run_demo, "stop": stop, "reset": reset, "reset-password": reset_password, "gen-cert": gen_cert,
            "export-key": export_key, "import-key": import_key,
            "sim": sim_command}  # fmt: skip
-    return run[args.cmd](args)
+    code = run[args.cmd](args)
+    from .updates import RESTART
+
+    return relaunch() if code == RESTART and not os.environ.get("PATINA_CHILD") else code
 
 
 if __name__ == "__main__":

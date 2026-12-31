@@ -196,6 +196,28 @@ WantedBy=default.target
 Then run `systemctl --user enable --now patina` and `loginctl enable-linger`. In WSL, turn on systemd in `/etc/wsl.conf` first.
 WSL also stops when Windows does, so use Windows or a real Linux machine for unattended backups.
 
+## Updating
+
+Patina asks GitHub once a day which release is the newest, and an administrator sees a **1** beside Settings when there is a new one.
+Nothing about your network, your devices or this installation is sent. Turn it off under **Settings > Updates**.
+
+Patina never updates itself unasked. Press **Update to …** on that page, and it:
+
+1. Downloads the release and its packages while Patina keeps working.
+2. Stops, copies the database, and switches to the new version. Open terminals are closed. Everyone stays signed in.
+3. Starts again. If the new version does not start, Patina goes back to the old one and puts the copy of the database back.
+
+It does not start while a job runs. If the button is gray, the page says why. The usual reasons:
+
+| Reason | What to do |
+|---|---|
+| This account may not change files in Patina's folder | Clone Patina into your own folder. Your data stays where it is |
+| Files were changed by hand | Undo or commit the changes |
+| The copy was not made with `git clone` | Clone it, and start that copy instead |
+| Patina was not started with `patina.cmd` or `patina.sh` | Start it that way |
+
+By hand: stop Patina, run `git pull` in its folder, and start it. Versions before 1.1 can only be updated this way.
+
 ## Logging in with SSH keys
 
 Prefer a key to a password: it is never sent to the device. Under **Settings > Credentials**, choose **SSH key** and let Patina
