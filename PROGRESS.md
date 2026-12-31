@@ -38,4 +38,6 @@ Re-read this and CLAUDE.md after any break.
       bars, New job, compliance frameworks
 - [x] Feedback after real hardware (branch `build/feedback-2`): demos leave nothing behind, add a group or credential while adding a
       device, reconnect with Ctrl+R, safety net setup and undo
-- [x] 1.0.0 released. 1.0.1: a terminal that cannot connect says why
+- [x] 1.0.0 and 1.0.1 released. 1.0.1: a terminal that cannot connect says why
+- [x] Backups and the terminal used on real Cisco, Dell EMC and Juniper devices
+- [ ] Pushes, restores and safety nets on real devices

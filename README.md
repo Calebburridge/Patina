@@ -8,8 +8,9 @@ It comes with a demo network of simulated devices, so you can try all of it with
 
 ![The first screen: are my backups current, what changed, what is failing](docs/images/overview.png)
 
-> **Not yet proven on real hardware.** Every platform below has been tested against Patina's own simulator, not against
-> real devices. Before you push to production, try each platform on a lab device. See [Platforms](#platforms).
+> **Changes are not yet proven on real hardware.** Backups and the terminal have been used on real Cisco, Dell EMC and Juniper
+> devices. Pushes, restores and safety nets have only run against Patina's own simulator. Before you push to production, try
+> each platform on a lab device. See [Platforms](#platforms).
 
 ## What it does
 
@@ -128,13 +129,16 @@ once at the next start. The [user guide](docs/USER_GUIDE.md) covers running it a
 | Cisco IOS-XE, Catalyst 9800 | Tested against simulator | Yes | Timed revert, where the device has `archive` with a `path` | Undoes the differences |
 | Cisco NX-OS | Tested against simulator | Yes | Checkpoint, rolled back if a line is rejected. No timer | Undoes the differences |
 | Cisco ASA | Tested against simulator | Yes | None | Undoes the differences |
-| Juniper Junos | Tested against simulator | Not needed | `commit check`, then `commit confirmed` | Replaces the whole config |
+| Juniper Junos | Tested against simulator. Backups and terminal used on real hardware | Not needed | `commit check`, then `commit confirmed` | Replaces the whole config |
 | Aruba AOS-CX | Tested against simulator | Yes | `checkpoint auto` timer | Undoes the differences |
 | Aruba AOS-S (ProCurve) | Tested against simulator | Yes | None | Undoes the differences |
 | HPE Comware 7 | Tested against simulator | Yes | `configuration commit delay` timer | Undoes the differences |
 | Dell OS10 | Tested against simulator | Yes | Transaction, committed only if every line is accepted. No timer | Undoes the differences |
 | Dell OS9 | Tested against simulator | Yes | None | Undoes the differences |
 | Generic CLI | Not tested as a platform of its own | No | None | No |
+
+Backups and the terminal have also been used on real Cisco and Dell EMC devices. Those rows stay as they are until the exact
+platforms are confirmed. No push, restore or safety net has run on a real device yet.
 
 The simulator was written from public documentation and from how these CLIs are known to behave. Real devices differ by
 model and release, so expect to adjust a driver now and then. Drivers are short text files:

@@ -3,8 +3,9 @@
 Three passes were made before version 1.0, in December 2026. Each lists what ran, what broke, what was fixed and what is
 still open.
 
-**What this does not prove:** nothing here has touched a real network device. Every result is against `patina_sim`, which was
-written from public documentation. Expect real devices to show prompts, messages and timing it does not know.
+**What this does not prove:** every result here is against `patina_sim`, which was written from public documentation. Expect real
+devices to show prompts, messages and timing it does not know. The one exception is listed under
+[Tried on real hardware](#tried-on-real-hardware).
 
 | | Result |
 |---|---|
@@ -98,7 +99,8 @@ uninstall. The Python environment was built with `uv` there. Without `python3-ve
 
 ## Still open
 
-- No test on real hardware, for any platform.
+- No push, restore or safety net has run on real hardware, for any platform. Backups and the terminal have, for three vendors:
+  see [Tried on real hardware](#tried-on-real-hardware).
 - In WSL, the `sudo apt install python3-venv` step was not run, because it needs the owner's password. That step was proven
   on the Ubuntu runner.
 - Restores that undo differences can put dependent lines in the wrong order on complex configs. Patina shows them first, and
@@ -167,3 +169,10 @@ device dialog, reconnect a terminal, set up the IOS safety net, and undo a chang
 
 **Found on real switches:** a terminal that could not connect crashed on the server and showed only "Session closed", because no test
 opened one to a device that refuses. Tests now cover an old device, a rejected login and a refused connection.
+
+## Tried on real hardware
+
+After 1.0.1, the project's owner used backups and the terminal on real Cisco, Dell EMC and Juniper devices. This was use by
+hand, not an automated test, and models and software versions were not recorded.
+
+**Not tried there:** pushes, restores and safety nets.
