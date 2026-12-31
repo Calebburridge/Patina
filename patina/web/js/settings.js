@@ -1,4 +1,4 @@
-import { html, Brand, refreshState, api, act, app, can, go, platform, qs, useApi, useState, useEffect, useDebounced, useConfirm, Load, Status, Time, Empty, Btn, FormModal, Field, Input, Select, Seg, Modal, copy, Check, Fail, TargetPicker, plural, toast, stamp } from "./lib.js";
+import { html, Brand, refreshState, api, act, app, can, go, platform, qs, useApi, useState, useEffect, useDebounced, useConfirm, Load, Status, Time, Empty, Btn, FormModal, Field, Input, Select, Seg, Modal, copy, Check, Fail, Loading, TargetPicker, plural, toast, stamp } from "./lib.js";
 import { AuditRow } from "./devices.js";
 
 const Panel = ({ title, sub, action, children }) => html`<section class="panel"><header><h2>${title}</h2><div class="right">${action}</div></header>${sub && html`<div class="body" style="padding-bottom:0"><p class="sub">${sub}</p></div>`}${children}</section>`;
@@ -128,7 +128,7 @@ function Branding() {
 
 function General() {
   const q = useApi("/settings"), [f, set] = useState(null), [err, setErr] = useState(null), up = upd(set);
-  useEffect(() => { if (q.data && !f) { const { default_credential_id, brand_name, brand_message, brand_plate, ...v } = q.data.values; set(v); } }, [q.data]);
+  useEffect(() => { if (q.data && !f) { const { default_credential_id, brand_name, brand_message, brand_plate, update_check, ...v } = q.data.values; set(v); } }, [q.data]);
   if (!f) return html`<${Load} q=${q}>${() => ""}<//>`;
   const num = (k, label, hint) => html`<${Field} label=${label} hint=${hint}><${Input} type="number" min=${q.data.limits[k][0]} max=${q.data.limits[k][1]} value=${f[k]} onInput=${(v) => up(k)(v === "" ? "" : Number(v))} required /><//>`;
   const save = async (e) => { e.preventDefault(); setErr(null); try { const r = await api("/settings", f, "PUT"); if (r.syslog_error) throw new Error(r.syslog_error); toast("Settings saved"); q.reload(); } catch (x) { setErr(x); } };
@@ -142,7 +142,38 @@ function General() {
     <div><button class="pri">Save settings</button></div></form>`;
 }
 
-const TABS = [["credentials", "Credentials", Credentials, "admin"], ["groups", "Groups", Groups, "admin"], ["users", "Users", Users, "admin"], ["alerts", "Alerts", Channels, "admin"], ["branding", "Branding", Branding, "admin"], ["general", "Backups and access", General, "admin"], ["filters", "Noise filters", Filters, "operator"], ["hostkeys", "Host keys", HostKeys, "operator"], ["platforms", "Platforms", Platforms, "operator"]];
+const PHASE = { downloading: "Downloading the new version", preparing: "Getting its packages ready. Patina still works meanwhile", restarting: "Restarting" };
+function Updates() {
+  const q = useApi("/updates"), [ask, setAsk] = useConfirm(), [goal, setGoal] = useState(null), d = q.data, busy = goal || d?.phase;
+  // While an update runs, Patina goes away for a moment. The page waits for whichever version comes back.
+  useEffect(() => {
+    if (!busy) return;
+    let live = true, gone = false;
+    const t = setInterval(async () => {
+      try {
+        const s = await api("/updates");
+        if (!live) return;
+        if (s.current !== d.current || (gone && !s.phase)) { location.reload(); return; }
+        if (!s.phase) setGoal(null);
+        q.reload();
+      } catch (e) { if (e.status === 0) gone = true; }
+    }, 1000);
+    return () => { live = false; clearInterval(t); };
+  }, [!!busy]);
+  const start = (n) => setAsk({ title: `Update to ${n.version}?`, ok: "Update and restart", text: `Patina ${n.version} is downloaded first. Then Patina restarts, which usually takes less than a minute. Open terminals are closed, and everyone stays signed in. If the new version does not start, Patina goes back to ${d.current} with your data as it was.`, onOk: async () => { await api("/updates/install", { version: n.version }); setGoal(n.version); } });
+  return html`<${Load} q=${busy ? { ...q, error: null } : q}>${() => { const n = d.available, l = d.last; return html`<div class="stack">
+    ${d.error && html`<${Fail} error=${{ message: `The update was not installed. ${d.error}` }} />`}
+    ${!busy && l && html`<div class=${"note " + (l.error ? "bad" : "ok")}>${l.error ? `The update to ${l.to} failed, and Patina went back to ${l.from}. ${l.error}` : `Updated from ${l.from} to ${l.to}.`} <${Time} ts=${l.at} /></div>`}
+    <${Panel} title="Patina's version"><div class="body stack"><p>This is Patina <b>${d.current}</b>. ${n ? html`<b>${n.version} is available.</b>` : d.checked_at ? "It is the newest release." : "Patina has not looked for a newer one yet."}${d.checked_at && html` <span class="sub">Checked <${Time} ts=${d.checked_at} /></span>`}</p>
+      ${d.check_error && html`<${Fail} error=${{ message: `The last check did not work. ${d.check_error}` }} />`}
+      ${busy ? html`<${Loading} what=${(PHASE[d.phase] || "Restarting") + "…"} />` : html`<div class="row"><${Btn} onClick=${() => act(async () => { try { await api("/updates/check", {}); } finally { q.reload(); refreshState(); } }, "Checked")}>Check now<//>
+        ${n && html`<button type="button" class="pri" disabled=${!!d.obstacle || d.active_jobs > 0} onClick=${() => start(n)}>Update to ${n.version}</button>`}</div>`}
+      ${n && !busy && (d.obstacle || d.active_jobs > 0) && html`<div class="note warn">${d.obstacle || "A job is running. You can update when it is done."}</div>`}</div><//>
+    ${n && html`<${Panel} title=${`What is new in ${n.version}`}><div class="body stack"><pre class="notes">${n.notes.replace(/^#+ +/gm, "").replace(/\*\*|`/g, "") || "No notes were published."}</pre><p><a href=${n.url} target="_blank" rel="noreferrer">See it on GitHub</a></p></div><//>`}
+    <${Panel} title="Automatic check"><div class="body stack"><${Check} label="Look for a new version once a day" hint="Asks GitHub which release is the newest. Nothing about your network, your devices or this installation is sent. Patina never installs an update by itself." checked=${d.enabled} onChange=${(v) => act(async () => { await api("/settings", { update_check: v }, "PUT"); q.reload(); }, "Setting saved")} /></div><//></div>${ask}`; }}<//>`;
+}
+
+const TABS = [["credentials", "Credentials", Credentials, "admin"], ["groups", "Groups", Groups, "admin"], ["users", "Users", Users, "admin"], ["alerts", "Alerts", Channels, "admin"], ["branding", "Branding", Branding, "admin"], ["general", "Backups and access", General, "admin"], ["updates", "Updates", Updates, "admin"], ["filters", "Noise filters", Filters, "operator"], ["hostkeys", "Host keys", HostKeys, "operator"], ["platforms", "Platforms", Platforms, "operator"]];
 export function Settings({ tab }) {
   const mine = TABS.filter((t) => can(t[3]));
   if (!mine.length) return html`<div class="page"><h1>Settings</h1><div class="panel"><${Empty} title="Nothing to set here"><p>Your role is read-only. You can change your password from the menu on the left.</p><//></div></div>`;

@@ -9,8 +9,8 @@ devices to show prompts, messages and timing it does not know. The one exception
 
 | | Result |
 |---|---|
-| Device, application and documentation tests | 290 passed |
-| Browser tests, in Edge on Windows | 24 passed |
+| Device, application and documentation tests | 295 passed |
+| Browser tests, in Edge on Windows | 26 passed |
 | 500 devices, and killing the program | 5 passed |
 | Known vulnerabilities in the locked dependencies (`pip-audit`) | None |
 | CI on Windows and Linux, with Python 3.12 and 3.14 | See the checks on the pull request |
@@ -169,6 +169,19 @@ device dialog, reconnect a terminal, set up the IOS safety net, and undo a chang
 
 **Found on real switches:** a terminal that could not connect crashed on the server and showed only "Session closed", because no test
 opened one to a device that refuses. Tests now cover an old device, a rejected login and a refused connection.
+
+## 1.1
+
+**Automated:** a copy made with `git clone` is started with the start script and updated through the page. It gets a good release, then
+one that converts the database and fails to start, then a good one again. The groups and the sign-in have to survive all three, and
+files changed by hand have to block an update. A folder and a small web server on the test computer stand in for GitHub.
+
+**Found and fixed:** the second update in one session was taken for a failed start. Patina also ran a different copy when it was started
+from a folder that had one, because Python looks in the current folder first.
+
+**By hand:** the packages for an update were downloaded from PyPI into a new folder beside the old one.
+
+**Not proven:** an update from the real release page. The first release after 1.1 will be the first one.
 
 ## Tried on real hardware
 

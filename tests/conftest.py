@@ -96,6 +96,15 @@ def key_folder(tmp_path, monkeypatch):
     return tmp_path / "keys"
 
 
+@pytest.fixture
+async def browser():
+    pw = pytest.importorskip("playwright.async_api")
+    async with pw.async_playwright() as p:
+        b = await p.chromium.launch(channel=os.environ.get("PATINA_BROWSER") or None)
+        yield b
+        await b.close()
+
+
 # -- the whole application -------------------------------------------------------------------------
 
 ADMIN = ("admin", "admin-password-1")

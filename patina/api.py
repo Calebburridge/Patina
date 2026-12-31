@@ -152,6 +152,8 @@ def state(request: Request, core: C):
         out["platforms"] = [d.public() for d in sorted(core.registry.drivers.values(), key=lambda d: d.label)]
         out["events"] = EVENTS
         out["revert_minutes"] = core.db.setting("revert_minutes")
+        if user["role"] == "admin" and (new := request.app.state.updates.available()):
+            out["update"] = new["version"]
         if core.demo:
             out["real_devices"] = sum(1 for d in core.db.all("SELECT host FROM devices") if not simulated(d["host"]))
     return out
@@ -1653,6 +1655,27 @@ def settings_get(user: Admin, core: C, request: Request):
     return {"key": {"where": core.key.label, "strong": core.key.strong, "recovery_saved_at": core.db.setting("_recovery_saved_at")},
             "values": core.db.settings(), "limits": LIMITS, "home": str(core.home), "syslog": {"listening": bool(s.transport), "error": s.error, "received": s.received},
             "database_size": core.db.val("SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()")}  # fmt: skip
+
+
+@router.get("/updates")
+async def updates(user: Admin, request: Request):
+    return await request.app.state.updates.status()
+
+
+@router.post("/updates/check")
+async def updates_check(user: Admin, request: Request):
+    await request.app.state.updates.check()
+    return await request.app.state.updates.status()
+
+
+class InstallIn(BaseModel):
+    version: str = Field(max_length=30)
+
+
+@router.post("/updates/install")
+async def updates_install(user: Admin, request: Request, body: InstallIn):
+    await request.app.state.updates.install(body.version, user)
+    return {}
 
 
 @router.put("/settings")

@@ -39,7 +39,8 @@ It comes with a demo network of simulated devices, so you can try all of it with
 
 - Windows 10 or 11, or Linux with Python 3.12 or later. In WSL, use Ubuntu 24.04 or later.
 - Python 3.12 or later, Git 2.42 or later, and a current browser.
-- Internet access the first time you start it, to download Python packages.
+- Internet access the first time you start it, to download Python packages. After that Patina asks GitHub once a day whether there
+  is a new release. You can turn that off.
 
 This repository uses Git's SHA-256 object format, which is why it needs a fairly recent Git.
 
@@ -102,7 +103,7 @@ On Linux, use `./patina.sh` in place of `.\patina.cmd`.
 |---|---|---|
 | Start | `.\patina.cmd start` | `./patina.sh start` |
 | Stop | `Ctrl+C`, or `.\patina.cmd stop` | `Ctrl+C`, or `./patina.sh stop` |
-| Update | `git pull`, then start again | the same |
+| Update | **Settings > Updates**, or `git pull` and start again | the same |
 | Delete a demo left by a power cut | `.\patina.cmd reset` | `./patina.sh reset` |
 | Delete all real data | `.\patina.cmd reset --real` | `./patina.sh reset --real` |
 | Forgotten password | `.\patina.cmd reset-password NAME` | `./patina.sh reset-password NAME` |

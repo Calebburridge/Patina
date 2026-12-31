@@ -172,3 +172,21 @@ network. Leaving the change unsaved gives the same way back, on purpose instead 
 
 **52. A demo writes down which key is its own, in a small file beside the database.** *Why:* for a moment after a kill, Windows can
 refuse to open the database, so the cleanup deleted the data but left the key. The file holds the key's name, never the key.
+
+## Updating from the web page (added in 1.1)
+
+**53. Patina looks for updates once a day, on by default, and never installs one unasked.** *Why:* a tool that holds network logins
+should not fall behind on fixes, and the request says nothing about the installation. Updating restarts Patina, so a person picks the
+moment. It can be turned off, and a demo never looks.
+
+**54. Only published releases from one fixed address are installed, and only forward.** The address is in the code, not in a setting.
+*Why:* whoever could change it could run their own code on the machine that knows every device's login. *Limit:* releases are not
+signed, so this trusts GitHub and the owner's account there.
+
+**55. The start script swaps the version, not Patina itself.** *Why:* Windows cannot replace packages that are in use, and something
+has to be left running to go back if the new version does not start.
+
+**56. The database is copied before an update and put back if it fails.** *Why:* a new version may convert the database, and the old
+one then refuses to open it. The copy is deleted once the new version runs.
+
+**57. Local changes block the update instead of being overwritten.** *Why:* people adjust drivers for their devices.

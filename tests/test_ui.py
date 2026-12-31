@@ -13,15 +13,6 @@ pytestmark = pytest.mark.ui
 SHOTS = os.environ.get("PATINA_SHOTS")
 
 
-@pytest.fixture
-async def browser():
-    pw = pytest.importorskip("playwright.async_api")
-    async with pw.async_playwright() as p:
-        b = await p.chromium.launch(channel=os.environ.get("PATINA_BROWSER") or None)
-        yield b
-        await b.close()
-
-
 class Page:
     def __init__(self, page, base):
         self.p, self.base, self.problems = page, base, []

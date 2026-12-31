@@ -74,6 +74,7 @@ def program(tmp_path, request):
     p = Program(tmp_path, getattr(request, "param", 22))
     p.start()
     p.post("/setup", username="admin", password="admin-password-1")
+    p.c.put("/settings", json={"update_check": False}).raise_for_status()  # Tests stay off the internet.
     yield p
     r = p.cli("stop")
     assert "Stopped (demo)" in r.stdout, r.stdout + r.stderr
