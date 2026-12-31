@@ -678,3 +678,18 @@ async def test_navigation_works_the_moment_the_menu_appears(make_app, browser):
     await p.click("Sign in")
     await p.p.get_by_role("button", name="Import CSV", exact=True).wait_for()
     assert not p.problems, p.problems
+
+
+async def test_a_terminal_shows_why_it_could_not_connect(make_app, browser):
+    a = await make_app("ios", legacy=True)
+    (ios,) = a.ids
+    a.core.db.update("devices", a.ids[ios], allow_legacy=0)
+    p = await open_page(browser, a)
+    await sign_in(p)
+    await p.go(f"/terminal/{a.ids[ios]}")
+    await p.until("() => document.querySelector('.xterm-rows')?.textContent.includes('No common SSH algorithm')", None, 20)
+    await p.shot("terminal_failed")
+    a.core.db.update("devices", a.ids[ios], allow_legacy=1)
+    await p.p.keyboard.press("Control+r")
+    await p.until("() => document.querySelector('.ttabs .st.ok')", None, 20)
+    assert not p.problems, p.problems

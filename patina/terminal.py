@@ -64,7 +64,7 @@ class CommandTracker:
 
 
 async def bridge(ws: WebSocket, core: Core, device_id: int, user: dict, ip: str) -> None:
-    async def tell(kind: str, **data) -> None:
+    async def tell(kind: str, /, **data) -> None:
         with contextlib.suppress(Exception):
             await ws.send_text(json.dumps({"t": kind, **data}))
 

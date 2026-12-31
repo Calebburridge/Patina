@@ -9,6 +9,7 @@ import ipaddress
 import json
 import logging
 import os
+import platform
 import secrets
 import shutil
 import signal
@@ -147,7 +148,7 @@ def serve(args, demo: bool = False) -> int:
         print("  Press Ctrl+C to stop.\n", flush=True)
         if demo and core.db.val("SELECT COUNT(*) FROM devices WHERE status='never'"):
             app.state.jobs.backup(core.select({"all": True}), "system", "First backup of the demo network", "scheduled")
-        if not args.no_browser:
+        if not args.no_browser and (os.environ.get("BROWSER") or "microsoft" not in platform.release().lower()):  # WSL has none.
             asyncio.get_running_loop().run_in_executor(None, webbrowser.open, url)
 
         async def watch() -> None:

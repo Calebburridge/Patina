@@ -534,6 +534,54 @@ async def test_terminal_session_audit_and_log(make_app, kind):
     assert not any(s in log + json.dumps(rows) for s in SIM_SECRETS)
 
 
+async def test_a_terminal_that_cannot_connect_says_why(make_app, caplog):
+    a = await make_app("ios", "junos", "nxos", legacy=True)
+    ios, junos, nxos = a.ids
+    a.core.db.update("devices", a.ids[ios], allow_legacy=0)
+    a.lab[junos].fault = "auth_fail"
+    await a.lab.fleet.set_fault(nxos, "refuse")
+    want = {ios: ("algorithm", "Allow legacy SSH"), junos: ("auth", "password rejected"), nxos: ("connect", "refused")}
+    for n, (kind, text) in want.items():
+        async with ws_connect(a, a.admin, a.ids[n]) as ws:
+            m = json.loads(await asyncio.wait_for(ws.recv(), 20))
+        assert m["t"] == "error" and text in m["message"], m
+        assert m["kind"] == kind, m
+    assert "Exception in ASGI" not in caplog.text
+    # With legacy allowed, the same device opens.
+    a.core.db.update("devices", a.ids[ios], allow_legacy=1)
+    async with ws_connect(a, a.admin, a.ids[ios]) as ws:
+        await Term(ws).until(ios + ">")
+
+
+async def test_a_password_the_device_never_asked_for_was_not_rejected():
+    import asyncssh
+
+    from patina.errors import AuthError
+    from patina.secret import Secret
+    from patina.transport import SSHTransport, Target
+
+    class KeysOnly(asyncssh.SSHServer):
+        def begin_auth(self, username):
+            return True
+
+        def public_key_auth_supported(self):
+            return True
+
+        def password_auth_supported(self):
+            return False
+
+        def kbdint_auth_supported(self):
+            return False
+
+    srv = await asyncssh.create_server(KeysOnly, "127.0.0.1", 0, server_host_keys=[asyncssh.generate_private_key("ssh-ed25519")], gss_host=None)
+    try:
+        t = Target("127.0.0.1", srv.sockets[0].getsockname()[1], "ssh", "me", Secret(b"unused-password"))
+        with pytest.raises(AuthError, match="did not accept a key or a password"):
+            await SSHTransport.open(t, lambda *_: None)
+    finally:
+        srv.close()
+
+
 async def test_terminal_is_closed_to_others(make_app):
     import websockets
 

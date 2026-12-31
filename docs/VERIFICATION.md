@@ -8,8 +8,8 @@ written from public documentation. Expect real devices to show prompts, messages
 
 | | Result |
 |---|---|
-| Device, application and documentation tests | 288 passed |
-| Browser tests, in Edge on Windows | 23 passed |
+| Device, application and documentation tests | 290 passed |
+| Browser tests, in Edge on Windows | 24 passed |
 | 500 devices, and killing the program | 5 passed |
 | Known vulnerabilities in the locked dependencies (`pip-audit`) | None |
 | CI on Windows and Linux, with Python 3.12 and 3.14 | See the checks on the pull request |
@@ -162,3 +162,8 @@ device dialog, reconnect a terminal, set up the IOS safety net, and undo a chang
 **By hand:** a demo was run with the real Windows Credential Manager. It held one key during the demo and none after.
 
 **Still unproven:** the safety timers have only run against the simulator. Try them on a device you can reach another way.
+
+## 1.0.1
+
+**Found on real switches:** a terminal that could not connect crashed on the server and showed only "Session closed", because no test
+opened one to a device that refuses. Tests now cover an old device, a rejected login and a refused connection.

@@ -208,13 +208,15 @@ class SSHTransport(Transport):
         except asyncssh.PermissionDenied:
             if client.problem:
                 raise client.problem from None
-            method = "key and password" if t.private_key and t.password else "private key" if t.private_key else "password"
+            # Only what was really sent. A password the device never asked for was not rejected.
+            sent = [w for w, yes in (("private key", client.key_tried), ("password", client.password_sent)) if yes]
+            result = " and ".join(sent) + " rejected" if sent else "it did not accept a key or a password from Patina"
             hint = "Check the credential assigned to this device or its group."
             if t.private_key:
                 hint += " For a key, check that its public half is installed on the device for this user."
                 if not t.allow_legacy:
                     hint += ' Older devices accept RSA keys only with "Allow legacy SSH" turned on.'
-            raise AuthError(f"Authentication failed for {who} ({method} rejected).", hint) from None
+            raise AuthError(f"Authentication failed for {who} ({result}).", hint) from None
         except asyncssh.KeyExchangeFailed as exc:
             hint = ("The device offers no algorithm Patina supports, even with legacy algorithms allowed."
                     if t.allow_legacy else
